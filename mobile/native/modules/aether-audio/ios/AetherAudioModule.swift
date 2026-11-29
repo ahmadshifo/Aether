@@ -55,17 +55,9 @@ public class AetherAudioModule: Module {
           promise.reject("audio_data", "Invalid WAV response."); return
         }
         let wav = try VoiceWav(data)
+        let buffer = try VoicePlayback.buffer(wav)
         try self.ensureEngine()
-        guard let engine = self.engine, let player = self.player, let speed = self.speed,
-              let format = AVAudioFormat(standardFormatWithSampleRate: wav.sampleRate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(wav.samples.count)),
-              let channel = buffer.floatChannelData?[0] else { throw VoiceWav.Invalid.wav }
-        buffer.frameLength = buffer.frameCapacity
-        wav.samples.withUnsafeBufferPointer { samples in
-          if let source = samples.baseAddress { channel.update(from: source, count: samples.count) }
-        }
-        engine.connect(player, to: speed, format: format)
-        engine.connect(speed, to: engine.mainMixerNode, format: format)
+        guard let player = self.player, let speed = self.speed else { throw VoiceWav.Invalid.wav }
         speed.rate = Float(max(0.5, min(1.55, rate)))
         self.playbackId = playbackId; self.playbackPromise = promise
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
@@ -112,9 +104,6 @@ public class AetherAudioModule: Module {
     if let engine = engine { try engine.start(); return }
     let next = AVAudioEngine(), id = UUID()
     let output = AVAudioPlayerNode(), speed = AVAudioUnitTimePitch()
-    next.attach(output); next.attach(speed)
-    next.connect(output, to: speed, format: nil)
-    next.connect(speed, to: next.mainMixerNode, format: nil)
     if canCapture {
       let input = next.inputNode
       try input.setVoiceProcessingEnabled(true)
@@ -150,6 +139,7 @@ public class AetherAudioModule: Module {
         self.sendEvent("audio", ["capture_id": captureId, "pcm": data.base64EncodedString(), "rms": sqrt(sum / Double(count)), "samples": count])
       }
     }
+    VoicePlayback.connect(next, output, speed)
     engine = next; player = output; self.speed = speed; duplex = canCapture
     try next.start()
   }
