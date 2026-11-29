@@ -374,7 +374,7 @@ is archived: no promised maintenance or security fixes. Review the
 before distribution. Models cache in Docker volume `voice_models`.
 
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) uses multilingual
-`small` with CPU int8 and beam size 3. It favors Arabic/French accuracy over
+`small` with CPU int8 and beam size 5. It favors Arabic/French accuracy over
 `tiny/base` speed, while avoiding medium/large CPU latency and RAM requirements.
 Set `STT_MODEL=base` for a slower laptop and retest accuracy. Do not use an
 English-only `.en` model. Model download requires internet once.
@@ -403,6 +403,19 @@ user may need to repeat it. Retries resume after a 60-second cooldown. Built-in
 recognition may use Apple/Google's service depending on OS/language; install
 offline language support if required. Wake word stays explicitly on-device.
 The first-use warning is deliberately device-spoken before login/backend setup.
+
+With the local server connected, speech recognition detects English, Arabic or
+French for each utterance independently of the selected interface language.
+The interface and spoken answer keep the selected language. Say a complete short
+question and pause; mixed languages within one sentence and very short sounds may
+still be misrecognized. If device fallback is announced, select the language you
+will speak: the phone's fallback recognizer does not provide this automatic mode.
+
+The 2026-11-29 iPhone audio fix requires a development build newer than build 14.
+It keeps the microphone audio engine stable while speaking and waits for actual
+playback completion. Test a multi-sentence answer silently in all three languages,
+then say Stop over it, repeat it, and test a real OS interruption. Do not declare
+physical playback fixed from server model checks alone.
 
 AetherAudio uses AudioRecord/AudioTrack on Android and AVAudioEngine/AVAudioPlayer
 with Data on iOS. No recording URI, temporary audio file or upload spool is used.

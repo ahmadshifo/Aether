@@ -1,6 +1,27 @@
 <!-- All members: tracks approved interface changes so an individual teammate never silently breaks compatibility. -->
 # Architecture Decision Log
 
+## 2026-11-29 - Spoken language detection and complete iPhone playback
+
+- Native microphone requests use `lang=auto`. Faster-whisper chooses among en/ar/fr
+  from language probabilities and transcribes in that language, without translation.
+  Explicit language requests retain their behavior. Response `lang` reports the
+  spoken language; interface and answer language remain the user's selection.
+- Keep multilingual small locally and increase beam size to 5. The current
+  Supertonic model produced complete English, French and Arabic paragraph samples,
+  including their final sentence, in the in-memory round-trip check. This is not
+  proof of perfect pronunciation or general recognition accuracy.
+- iOS playback uses AVAudioPlayer's completion delegate instead of treating
+  `isPlaying == false` as completion. Interruptions pause/resume only when the
+  system permits. One full-duplex engine survives microphone start/stop during
+  playback, avoiding audio-route changes after the first words. Cancellation and
+  backgrounding still release resources. Install a new iPhone development build.
+- Device recognition fallback still uses the selected interface language; cross-
+  language recognition requires the local server. Audio remains in RAM only.
+- Sources: [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+  [Apple playback completion](https://developer.apple.com/documentation/avfaudio/avaudioplayerdelegate/audioplayerdidfinishplaying(_:successfully:)).
+- Mobile changes require Hassan's review before merge. No multimedia changes.
+
 ## 2026-11-28 - Proposed local OCR and live caregiver voice
 
 - PaddleOCR 3.7.0 and PaddlePaddle 3.3.1 use explicit PP-OCRv5 mobile detection

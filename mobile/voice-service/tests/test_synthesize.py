@@ -42,7 +42,7 @@ def test_legacy_dashboard():
 @pytest.mark.parametrize("lang", ["en", "ar", "fr"])
 @pytest.mark.parametrize("multipart", [False, True])
 def test_stt(lang, multipart):
-    with patch.object(routes.provider, "role", "stt"), patch.object(routes.provider, "stt", return_value="question") as stt:
+    with patch.object(routes.provider, "role", "stt"), patch.object(routes.provider, "stt", return_value=("question", lang)) as stt:
         if multipart:
             result = client.post("/api/v1/voice/stt", data={"lang": lang}, files={"audio": ("speech.wav", wav(), "audio/wav")})
         else:
@@ -56,7 +56,7 @@ def test_no_multipart_spool():
     import tempfile
     data = b"z" * (1024 * 1024 + 100)
     with patch("tempfile.SpooledTemporaryFile", side_effect=AssertionError("audio must stay in RAM")), \
-         patch.object(routes.provider, "role", "stt"), patch.object(routes.provider, "stt", return_value=""):
+         patch.object(routes.provider, "role", "stt"), patch.object(routes.provider, "stt", return_value=("", "en")):
         result = client.post("/api/v1/voice/stt", files={"audio": ("a.wav", data, "audio/wav")}, data={"lang": "en"})
         assert result.status_code == 200
 
@@ -94,3 +94,44 @@ def test_duration_limit():
     with pytest.raises(VoiceError) as error:
         LocalVoice().stt(out.getvalue(), "en")
     assert error.value.code == "audio_too_long"
+
+
+@pytest.mark.parametrize("lang", ["en", "ar", "fr"])
+@pytest.mark.parametrize("multipart", [False, True])
+def test_auto_stt_returns_spoken_language(lang, multipart):
+    with patch.object(routes.provider, "role", "stt"), patch.object(routes.provider, "stt", return_value=("question", lang)) as stt:
+        if multipart:
+            result = client.post("/api/v1/voice/stt", data={"lang": "auto"}, files={"audio": ("speech.wav", wav(), "audio/wav")})
+        else:
+            result = client.post("/api/v1/voice/stt?lang=auto", content=wav(), headers={"Content-Type": "audio/wav"})
+        assert result.status_code == 200
+        assert result.json() == {"text": "question", "lang": lang}
+        stt.assert_called_once_with(wav(), "auto")
+
+
+@pytest.mark.parametrize("spoken", ["en", "ar", "fr"])
+def test_inference_detects_supported_language_without_translation(spoken):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    voice = LocalVoice()
+    voice.model = Mock()
+    voice.model.detect_language.return_value = (spoken, .8, [("de", .9), (spoken, .8), ("es", .1)])
+    voice.model.transcribe.return_value = (iter([SimpleNamespace(text=" original words ")]), None)
+    assert voice.stt(wav(), "auto") == ("original words", spoken)
+    options = voice.model.transcribe.call_args.kwargs
+    assert options["language"] == spoken
+    assert options["task"] == "transcribe"
+    assert not voice.lock.locked()
+
+
+def test_explicit_language_remains_supported_and_detection_failure_releases_worker():
+    from unittest.mock import Mock
+    voice = LocalVoice()
+    voice.model = Mock()
+    voice.model.transcribe.return_value = (iter([]), None)
+    assert voice.stt(wav(), "fr") == ("", "fr")
+    voice.model.detect_language.assert_not_called()
+    voice.model.detect_language.return_value = ("de", .9, [("de", .9)])
+    with pytest.raises(VoiceError, match="Could not identify"):
+        voice.stt(wav(), "auto")
+    assert not voice.lock.locked()

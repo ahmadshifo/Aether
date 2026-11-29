@@ -125,11 +125,11 @@ export class LocalVoice {
       void (async () => {
         await release();
         if (stopped) return;
-        const response = await this.request(`stt?lang=${language}`, { method: 'POST', signal: pending.signal,
+        const response = await this.request('stt?lang=auto', { method: 'POST', signal: pending.signal,
           headers: { 'Content-Type': 'audio/wav' }, body: wav!.buffer as ArrayBuffer }, 60000);
         const result = await response.json();
         if (stopped || signal.aborted) return;
-        if (result.lang !== language || typeof result.text !== 'string') throw Error('invalid_transcript');
+        if (!['en', 'ar', 'fr'].includes(result.lang) || typeof result.text !== 'string') throw Error('invalid_transcript');
         this.restored();
         if (result.text.trim()) events.result(result.text, true);
         if (!stopped && !signal.aborted) events.end();

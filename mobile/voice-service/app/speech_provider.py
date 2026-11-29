@@ -82,9 +82,19 @@ class LocalVoice:
             raise VoiceError("invalid_audio", "Send a valid short audio recording.", 422) from None
         self.ready()
         try:
-            segments, _ = self.model.transcribe(samples, language=lang, beam_size=3,
+            # Interface language is not the microphone language. Auto mode chooses
+            # among the three languages supported by the app, without translation.
+            detected = lang
+            if lang == "auto":
+                _, _, probabilities = self.model.detect_language(samples, vad_filter=True,
+                    vad_parameters={"min_silence_duration_ms": 300})
+                supported = [(code, score) for code, score in probabilities if code in ("en", "ar", "fr")]
+                if not supported:
+                    raise VoiceError("language_unavailable", "Could not identify the spoken language.", 422)
+                detected = max(supported, key=lambda item: item[1])[0]
+            segments, _ = self.model.transcribe(samples, language=detected, task="transcribe", beam_size=5,
                 vad_filter=True, condition_on_previous_text=False, vad_parameters={"min_silence_duration_ms": 300})
-            return " ".join(segment.text.strip() for segment in segments).strip()
+            return " ".join(segment.text.strip() for segment in segments).strip(), detected
         finally:
             self.lock.release()
 

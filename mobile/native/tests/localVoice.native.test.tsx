@@ -49,7 +49,10 @@ test('local WAV is played from memory and abort stops playback', async () => {
   expect(audio.stopPlayback).toHaveBeenCalled();
 });
 
-test('capture submits a bounded in-memory utterance with its language and ignores stale events', async () => {
+const utterances = { en: 'Where is the door?', ar: 'أين الباب؟', fr: 'Où est la porte ?' };
+const languagePairs = (['en', 'ar', 'fr'] as const).flatMap(ui =>
+  (['en', 'ar', 'fr'] as const).map(spoken => [ui, spoken] as const));
+test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale capture events', async (uiLanguage, spokenLanguage) => {
   const listeners = new Map<string, (value: unknown) => void>();
   let captureId = '';
   const audio: any = {
@@ -58,10 +61,10 @@ test('capture submits a bounded in-memory utterance with its language and ignore
     addListener: (name, fn) => { listeners.set(name, fn); return { remove: () => listeners.delete(name) }; },
   };
   (nativeFetch as jest.Mock).mockImplementation(async url => new Response(JSON.stringify(
-    String(url).endsWith('health') ? { status: 'ready' } : { text: 'أين الباب؟', lang: 'ar' }),
+    String(url).endsWith('health') ? { status: 'ready' } : { text: utterances[spokenLanguage], lang: spokenLanguage }),
     { headers: { 'content-type': 'application/json' } }));
   const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio), heard = events();
-  const stop = await voice.recognize('ar', heard, new AbortController().signal);
+  const stop = await voice.recognize(uiLanguage, heard, new AbortController().signal);
   const emit = listeners.get('audio')!;
   const pcm = encode64(new Uint8Array(3200));
   for (let i = 0; i < 160; i++) emit({ pcm, rms: .1, capture_id: 'old' });
@@ -71,10 +74,10 @@ test('capture submits a bounded in-memory utterance with its language and ignore
   for (let i = 0; i < 40; i++) await Promise.resolve();
   expect(nativeFetch).toHaveBeenCalledTimes(2);
   const [url, options] = (nativeFetch as jest.Mock).mock.calls[1];
-  expect(url).toBe('http://localhost:8002/api/v1/voice/stt?lang=ar');
+  expect(url).toBe('http://localhost:8002/api/v1/voice/stt?lang=auto');
   expect(options.headers['Content-Type']).toBe('audio/wav');
   expect(options.body).toBeInstanceOf(ArrayBuffer);
-  expect(heard.result).toHaveBeenCalledWith('أين الباب؟', true);
+  expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true);
   expect(heard.end).toHaveBeenCalledTimes(1);
   expect(listeners.size).toBe(0);
   await stop();

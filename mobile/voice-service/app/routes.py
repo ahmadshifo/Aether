@@ -40,8 +40,8 @@ def parse_audio(body, content_type, lang):
             lang = None
     elif content_type.split(";")[0] not in ("audio/wav", "audio/x-wav", "audio/m4a", "audio/mp4", "audio/mpeg", "audio/webm", "application/octet-stream"):
         raise VoiceError("unsupported_audio", "Send audio or multipart/form-data.", 415)
-    if lang not in get_args(Language) or not body:
-        raise VoiceError("invalid_request", "Provide audio and lang en, ar or fr.", 422)
+    if lang not in (*get_args(Language), "auto") or not body:
+        raise VoiceError("invalid_request", "Provide audio and lang auto, en, ar or fr.", 422)
     return body, lang
 
 @router.post("/api/v1/voice/tts")
@@ -71,8 +71,8 @@ async def stt(request: Request):
         except httpx.HTTPError:
             raise VoiceError("stt_unavailable", "Local transcription is unavailable.") from None
     audio, lang = parse_audio(body, content_type, lang)
-    text = await asyncio.to_thread(provider.stt, audio, lang)
-    return JSONResponse({"text": text, "lang": lang}, headers={"Cache-Control": "no-store"})
+    text, detected = await asyncio.to_thread(provider.stt, audio, lang)
+    return JSONResponse({"text": text, "lang": detected}, headers={"Cache-Control": "no-store"})
 
 @router.get("/health", include_in_schema=False)
 @router.get("/api/v1/voice/health")

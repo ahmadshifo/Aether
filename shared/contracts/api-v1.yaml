@@ -168,8 +168,8 @@ paths:
       parameters:
         - in: query
           name: lang
-          schema: {type: string, enum: [en, ar, fr], default: en}
-          description: Used for raw audio bodies; multipart uses its own lang field.
+          schema: {type: string, enum: [auto, en, ar, fr], default: en}
+          description: Auto detects among English, Arabic and French independently of interface language. Explicit values remain supported. Used for raw audio bodies; multipart uses its own lang field.
       requestBody:
         required: true
         content:
@@ -181,10 +181,10 @@ paths:
               required: [audio]
               properties:
                 audio: {type: string, format: binary}
-                lang: {type: string, enum: [en, ar, fr], default: en}
+                lang: {type: string, enum: [auto, en, ar, fr], default: en}
       responses:
         '200':
-          description: Final transcription; empty text means no speech was transcribed and must not be submitted as a question.
+          description: Final transcription in the spoken language, not translated. The returned lang is en, ar or fr, including for auto requests. Empty text means no speech was transcribed and must not be submitted as a question.
           content:
             application/json:
               schema:
