@@ -15,6 +15,7 @@ public class AetherAudioModule: Module {
   private var playbackPromise: Promise?
   private var interruptionObserver: NSObjectProtocol?
   private var configurationObserver: NSObjectProtocol?
+  private var configurationId = UUID()
   private var recovery: DispatchWorkItem?
   private var recoveryCount = 0
   private var recoveryWindow = Date.distantPast
@@ -35,17 +36,12 @@ public class AetherAudioModule: Module {
       self.interruptionObserver = NotificationCenter.default.addObserver(
         forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
       ) { [weak self] notification in
-        self?.audioQueue.async { [weak self] in self?.interruption(notification) }
-      }
-      self.configurationObserver = NotificationCenter.default.addObserver(
-        forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil
-      ) { [weak self] notification in
-        // Return immediately to the engine's internal queue. Tearing it down
-        // synchronously from this notification can deadlock the audio graph.
+        // Copy scalar values while the system callback owns the notification.
+        // Never defer its Any/object/userInfo storage onto another queue.
+        guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+        let options = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
         self?.audioQueue.async { [weak self] in
-          guard let self = self, let changed = notification.object as? AVAudioEngine,
-                changed === self.engine else { return }
-          self.recoverConfiguration()
+          self?.interruption(type: type, options: options)
         }
       }
     }
@@ -101,9 +97,7 @@ public class AetherAudioModule: Module {
     OnDestroy {
       self.audioQueue.async { self.stopCapture(); self.stopPlayback(); self.releaseSpeaker() }
       if let observer = self.interruptionObserver { NotificationCenter.default.removeObserver(observer) }
-      if let observer = self.configurationObserver { NotificationCenter.default.removeObserver(observer) }
       self.interruptionObserver = nil
-      self.configurationObserver = nil
     }
   }
 
@@ -137,6 +131,19 @@ public class AetherAudioModule: Module {
     }
     VoicePlayback.connect(next, output, speed)
     engine = next; player = output; self.speed = speed; duplex = canCapture
+    configurationId = id
+    configurationObserver = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: next, queue: nil
+    ) { [weak self] _ in
+      // Build 20 crashed when a queued callback read notification.object after
+      // engine teardown. Filter at registration; queue only our generation ID.
+      // Never retain the notification or tear down the engine in its callback.
+      self?.audioQueue.async { [weak self] in
+        guard let self = self, self.configurationId == id,
+              self.engine?.isRunning == false else { return }
+        self.recoverConfiguration()
+      }
+    }
     try next.start()
     progressTimer?.cancel()
     let timer = DispatchSource.makeTimerSource(queue: audioQueue)
@@ -247,6 +254,11 @@ public class AetherAudioModule: Module {
     if idle { engineId = nil }
     captureLock.unlock()
     if idle {
+      // Invalidate already-queued callbacks before releasing this engine. A late
+      // event from it must not operate on a subsequent session's graph.
+      configurationId = UUID()
+      if let observer = configurationObserver { NotificationCenter.default.removeObserver(observer) }
+      configurationObserver = nil
       recovery?.cancel(); recovery = nil
       progressTimer?.cancel(); progressTimer = nil
       if let engine = engine {
@@ -256,16 +268,14 @@ public class AetherAudioModule: Module {
       engine = nil; player = nil; speed = nil; duplex = false
     }
   }
-  private func interruption(_ notification: Notification) {
-    guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-          let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+  private func interruption(type: UInt, options: UInt) {
+    guard let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
     if kind == .began {
       interrupted = true
       player?.pause()
     } else if interrupted {
       interrupted = false
-      let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-      guard AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) else {
+      guard AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) else {
         failAudio(); return
       }
       recoverConfiguration()

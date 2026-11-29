@@ -204,6 +204,31 @@ that initial capture. This does not prove the freeze is resolved: user acceptanc
 with proximity warnings both off and on, and after a caregiver call, remains
 pending. No app source is being edited during this acceptance run.
 
+## Build 20 native crash discovered after initial success
+
+The user reported successful operation followed by an unexpected exit. Four
+Aether-only iPhone crash reports (2026-11-29, 20:59:41, 21:00:13, 21:00:46 and
+21:01:28, Asia/Beirut) show the same `EXC_BAD_ACCESS / SIGSEGV` on `aether.audio`.
+The stack passes through Foundation copying `Any?` into the deferred configuration
+notification closure in `AetherAudioModule.definition()`. This is a native memory
+access crash, not a server-connection error. The initial successful playback and
+automated tests did not establish sustained device stability.
+
+Source correction: observe only the current engine, ignore the notification
+payload entirely, and enqueue an owned generation UUID. Retired generations are
+invalidated and their observers removed before engine teardown; stale events
+cannot affect a replacement engine. Interruption callbacks copy only the numeric
+type/options before enqueueing, without carrying a `Notification` across queues.
+All engine mutations remain on the serial audio queue rather than the UI thread.
+
+The user explicitly requested **no new build**. Accordingly, this correction is
+prepared in source only: no new build is dispatched, and the installed build 20
+still contains the faulty handler. Native compilation and device validation of
+the correction are pending. Changing JavaScript voice providers cannot remove the
+handler because Expo registers it during native module creation. Preserve the
+working speech/proximity JavaScript and Cheifo's silence fix; do not report this
+native crash as fixed on the phone until a corrected binary is tested.
+
 ## Phone acceptance after installing the updated binary
 
 1. Start a session and ask three different questions, moving the camera to a
