@@ -118,6 +118,8 @@ def test_inference_detects_supported_language_without_translation(spoken):
     voice.model.detect_language.return_value = (spoken, .8, [("de", .9), (spoken, .8), ("es", .1)])
     voice.model.transcribe.return_value = (iter([SimpleNamespace(text=" original words ")]), None)
     assert voice.stt(wav(), "auto") == ("original words", spoken)
+    # detect_language in faster-whisper 1.2.1 consumes VadOptions, unlike transcribe's dict shorthand.
+    assert voice.model.detect_language.call_args.kwargs["vad_parameters"].min_silence_duration_ms == 300
     options = voice.model.transcribe.call_args.kwargs
     assert options["language"] == spoken
     assert options["task"] == "transcribe"

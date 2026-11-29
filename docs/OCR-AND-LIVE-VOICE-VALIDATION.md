@@ -3,6 +3,43 @@
 Branch: `feat/local-docker-voice`. No merge to main. This extends the previous
 Docker/local speech work documented in LOCAL-VOICE-VALIDATION.md.
 
+## 2026-11-29 voice regression follow-up
+
+The phone user reported cut-off speech in all languages, even while silent, and
+requested speech recognition independent of interface language. Build 14 was
+installed successfully but does not contain the native playback correction below.
+
+- Changed iOS playback to finish on AVAudioPlayer's completion delegate, not a
+  50 ms `isPlaying` poll. Audio interruptions no longer count as successful EOF.
+  The input engine stays stable when the barge-in listener starts/stops during
+  playback. Explicit stop/backgrounding still cancel and release resources.
+- Native STT now requests `lang=auto`; the local model selects en/ar/fr and returns
+  the spoken language. The interface/answer language stays selected by the user.
+- Voice-service unit tests: 31 passed. Native logic: 167 passed. Native UI: 94
+  passed, including all nine interface/spoken-language combinations. TypeScript,
+  lint, seven root tests and two authenticated voice-proxy tests passed.
+- The first real auto-language test exposed faster-whisper 1.2.1's language
+  detector requiring a VadOptions object even though its signature also advertises
+  a dictionary. Corrected the call and added a regression assertion, then reran
+  real inference successfully.
+- `tests/smoke_auto.py` synthesizes a five-sentence paragraph and transcribes it
+  with auto detection, entirely in memory. English, French and Arabic were detected
+  correctly; normalized text similarity was 1.0 and the final sentence was present
+  in each sample. One second of silence returned no transcript. Timings from this
+  run (TTS / auto STT): EN 1856 / 2154 ms, FR 1929 / 2226 ms, AR 2131 / 2629 ms.
+  Audio lengths were 12.40, 13.86 and 14.63 seconds. These synthetic samples do not
+  establish microphone, dialect, noisy-room or general TTS accuracy.
+- Supertonic is retained: these samples contain the complete answer before phone
+  playback. A new iPhone build and physical playback/barge-in checks remain
+  necessary; compiling alone does not prove the user-reported cutoff is resolved.
+
+Run the real check with the voice Docker services healthy:
+
+```powershell
+$env:PYTHONUTF8 = '1'
+.\web\ai-backend\.venv\Scripts\python.exe mobile/voice-service/tests/smoke_auto.py
+```
+
 ## Implementation and boundaries
 
 - PaddleOCR 3.7.0 / PaddlePaddle 3.3.1 run in a CPU Docker worker with cached

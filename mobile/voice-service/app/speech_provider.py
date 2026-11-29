@@ -86,8 +86,9 @@ class LocalVoice:
             # among the three languages supported by the app, without translation.
             detected = lang
             if lang == "auto":
+                from faster_whisper.vad import VadOptions
                 _, _, probabilities = self.model.detect_language(samples, vad_filter=True,
-                    vad_parameters={"min_silence_duration_ms": 300})
+                    vad_parameters=VadOptions(min_silence_duration_ms=300))
                 supported = [(code, score) for code, score in probabilities if code in ("en", "ar", "fr")]
                 if not supported:
                     raise VoiceError("language_unavailable", "Could not identify the spoken language.", 422)
