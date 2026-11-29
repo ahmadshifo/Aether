@@ -106,6 +106,13 @@ https://github.com/ahmadshifo/Aether/actions/runs/46264188127
 Its IPA checksum matched the manifest. Sideloadly selected the build-19 IPA and
 progressed from obtaining the team ID to Done / 100%. It is installed; the user
 is checking the greeting and a spoken question with Aether-only device logs active.
+The first build-19 phone run supplied real microphone PCM (45 chunks in the first
+five-second diagnostic), completed local automatic STT and `/api/v1/ask` with HTTP
+200, and played a 909,356-byte answer WAV from 15:14:15 to 15:14:27 local time before
+natural completion. Capture then continued, and further ask/playback cycles also
+completed. This establishes resumed native capture and full-duration playback
+callbacks after the previously observed hardware stops. The user has not yet
+confirmed audible completeness or accepted all EN/AR/FR and changed-scene tests.
 
 ## Phone acceptance after installing the updated binary
 
