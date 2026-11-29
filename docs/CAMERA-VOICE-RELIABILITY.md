@@ -61,7 +61,22 @@ additional native module changes.
 
 The IPA checksum was verified and build 16 installed through Sideloadly on the
 connected iPhone; the installer showed Done / 100% and the user confirmed the
-installation. Physical answer/playback acceptance is still in progress.
+installation. It then crashed when Start opened the session. Native logs reported
+`com.apple.coreaudio.avfaudio: error -10868` in the playback closure. The supplied
+phone video also shows the camera briefly opening before the app reloads.
+
+The correction keeps the player/TimePitch graph at 48 kHz float mono, connects it
+before starting the engine, and resamples each WAV into that format before
+scheduling playback. Playback no longer rewires an already-running audio unit.
+The build now exercises that same graph with macOS offline rendering, successively
+feeding 16/24/44.1/48 kHz WAV inputs and checking duration and audible PCM output.
+This supplements the WAV parser checks; it does not prove iPhone microphone/AEC
+behavior. A replacement IPA and physical Start/playback acceptance are pending.
+
+The first replacement workflow stopped before compilation because its timeout
+test still advanced only 40 seconds after the request budget became 60 seconds.
+The test now checks that the request is pending at 59,999 ms, times out at 60,000 ms,
+and still cancels immediately when explicitly aborted.
 
 ## Phone acceptance after installing the updated binary
 

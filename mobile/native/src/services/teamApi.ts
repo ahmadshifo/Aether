@@ -21,7 +21,7 @@ export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onU
   async function send(path: string, method: string, body: unknown, signal: AbortSignal) {
     let response: Response;
     try { response = await boundedFetch(origin + path, { method, signal, credentials: 'include', cache: 'no-store',
-      // A new stream can need 3s after the question + 8s for first frames + 13s for vision.
+      // Allow first-frame waits and the backend's bounded 30s vision retry budget.
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs ?? (path === '/api/v1/ask' ? 60000 : 20000), fetcher); }
     catch { throw Error(signal.aborted ? 'cancelled' : 'server_unavailable'); }
     if (signal.aborted) throw Error('cancelled');
