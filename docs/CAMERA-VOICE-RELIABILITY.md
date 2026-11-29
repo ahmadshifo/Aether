@@ -100,6 +100,13 @@ forever. Real silence still produces PCM callbacks and does not trigger fallback
 The native rendering check also stops/restarts its graph mid-buffer and validates
 the remaining audio. Physical acceptance of this follow-up is pending.
 
+Build 19 (`bfc1028`) passed the native WAV, graph and interrupted-buffer rendering
+checks, 169 logic tests and 97 UI tests, typecheck/lint and platform exports:
+https://github.com/ahmadshifo/Aether/actions/runs/46264188127
+Its IPA checksum matched the manifest. Sideloadly selected the build-19 IPA and
+progressed from obtaining the team ID to Done / 100%. It is installed; the user
+is checking the greeting and a spoken question with Aether-only device logs active.
+
 ## Phone acceptance after installing the updated binary
 
 1. Start a session and ask three different questions, moving the camera to a
