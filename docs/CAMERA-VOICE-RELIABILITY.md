@@ -197,7 +197,12 @@ pushed `ce10bd8` on top of that commit, removing the fixed 18-second local captu
 timeout and adding ten tests. The combined checkout passed 185 logic tests,
 108 UI tests, TypeScript and lint. Only JavaScript and tests differ from the
 build's commit, so Metro supplies this addition to build 20 without another IPA.
-Installation and physical acceptance of the new binary remain pending.
+The IPA checksum was verified, and the user confirmed installation through
+Sideloadly. The new phone capture records completed native WAV playback followed
+by microphone capture restarting. No UI-unresponsiveness warning appeared in
+that initial capture. This does not prove the freeze is resolved: user acceptance
+with proximity warnings both off and on, and after a caregiver call, remains
+pending. No app source is being edited during this acceptance run.
 
 ## Phone acceptance after installing the updated binary
 
