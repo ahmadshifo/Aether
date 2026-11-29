@@ -178,7 +178,7 @@ engine inside Apple's callback; the progress timer uses that same queue. Apple
 [documents that synchronous engine teardown in the configuration notification
 can deadlock](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/avaudioengineconfigurationchange).
 An explicit successful audio activation clears an old interruption latch. These
-native changes require a rebuilt IPA and are not yet verified on the phone.
+native changes require build 20 or later and are not yet verified on the phone.
 
 The user also requested removing spoken Stop interruption. Stop aliases are
 ignored during ordinary playback, including their generic-cancel path. On-screen
@@ -187,9 +187,17 @@ Stop controls and cancellation of an active SOS countdown remain available.
 The focused local run passed 36 depth/PCM tests and 56 voice/session/UI tests,
 plus TypeScript and lint. Tests reproduce early speech activity with no transcript,
 warning playback failure, no concurrent warning dictation, stale events, and manual
-pause during a pending warning. The complete local regression passed 175 logic
-tests and 108 UI tests (14 suites). Native compilation and phone acceptance are
-still pending.
+pause during a pending warning. The complete local regression initially passed
+175 logic tests and 108 UI tests (14 suites).
+
+[iPhone build 20](https://github.com/ahmadshifo/Aether/actions/runs/46295498045)
+succeeded for native commit `a23f9fd`, including the repeated mobile tests,
+bundle exports, native audio/depth checks and arm64 Xcode compilation. Cheifo then
+pushed `ce10bd8` on top of that commit, removing the fixed 18-second local capture
+timeout and adding ten tests. The combined checkout passed 185 logic tests,
+108 UI tests, TypeScript and lint. Only JavaScript and tests differ from the
+build's commit, so Metro supplies this addition to build 20 without another IPA.
+Installation and physical acceptance of the new binary remain pending.
 
 ## Phone acceptance after installing the updated binary
 
