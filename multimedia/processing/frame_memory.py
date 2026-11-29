@@ -8,7 +8,7 @@ forgotten automatically; a service restart also forgets it.
 
 import threading
 from collections import deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -100,17 +100,20 @@ class FrameMemory:
             last = frames[-1] if frames else None
             if (last is not None and last.signature is not None
                     and float(np.abs(thumbnail - last.signature).mean()) < DUPLICATE_DIFFERENCE):
-                # Same view as the previous frame: refresh its time instead of keeping a copy, so an
-                # answer never gets the same picture several times as different evidence.
-                exact = bool(np.array_equal(thumbnail, last.signature))
-                item = replace(last, captured_at=captured_at, frame_index=int(frame_index),
-                               timestamp_ms=float(timestamp_ms),
-                               identical_since=(last.identical_since or last.captured_at) if exact else None)
-                frames[-1] = item
-                return item
+                # Track repeated pictures without retimestamping an old JPEG or
+                # reusing an ID already archived in RustFS. Even a small change
+                # (a word on a sign) belongs to the newly captured pixels.
+                # Decoders can output identical pixels for a still scene. An
+                # advancing source sequence (validated against media PTS) is live.
+                advanced = frame_index > 0 and frame_index > last.frame_index
+                exact = not advanced and bool(np.array_equal(thumbnail, last.signature))
+                identical_since = (last.identical_since or last.captured_at) if exact else None
+                first_seen = last.first_seen or last.captured_at
+            else:
+                identical_since, first_seen = None, captured_at
             item = MemoryFrame(uuid4(), session_id, captured_at, int(frame_index), float(timestamp_ms),
                                encode_jpeg(image), brightness=float(thumbnail.mean()), signature=thumbnail,
-                               first_seen=captured_at)
+                               identical_since=identical_since, first_seen=first_seen)
             frames.append(item)
         return item
 

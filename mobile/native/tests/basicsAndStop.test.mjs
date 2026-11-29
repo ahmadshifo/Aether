@@ -188,6 +188,35 @@ test('the phone hearing its own answer, even as a finished sentence, does not in
   h.controller.stop();
 });
 
+test('partial stop and unrelated ASR fragments cannot cut off a spoken answer', async () => {
+  const h = await speakingAnswer();
+  h.overAnswer.result('stop', false);
+  h.overAnswer.result('Thank you for watching this video', true);
+  h.overAnswer.result('شكرا على المشاهدة', true);
+  await settle();
+  assert.equal(h.cutOff(), false);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  h.overAnswer.result('stop', true);
+  await h.listening();
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+  h.controller.stop();
+});
+
+test('retired playback listener cannot stop a later answer', async () => {
+  const h = await speakingAnswer();
+  const old = h.overAnswer;
+  old.end();
+  await wait(250); await settle();
+  old.result('stop', true);
+  await settle();
+  assert.equal(h.cutOff(), false);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  h.events.at(-1).result('stop', true);
+  await h.listening();
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+  h.controller.stop();
+});
+
 test('where am I is a command in three languages, but questions about where things are stay questions', () => {
   for (const sentence of ['Where am I?', 'where am I right now', "what's my location", 'which street is this', 'وين أنا', 'أين أنا الآن', 'شو موقعي', 'où suis-je', 'je suis où', 'quelle est mon adresse']) {
     assert.equal(detectCommand(sentence), 'where', sentence);

@@ -181,6 +181,12 @@ export function isOwnVoice(heard: string, speaking: string): boolean {
   return found.length / words.length >= 0.75;
 }
 
+/** During playback, noise or an unrelated declarative ASR fragment must not
+ * cancel the answer. Normal listening still accepts any valid question text. */
+export function isInterruptingQuestion(text: string): boolean {
+  return /^(?:(?:hey )?aether |please )?(?:what|where|when|who|why|how|which|is|are|can|could|do|does|read|describe|tell|look|qu['’]?est|quel|quelle|quels|quelles|où|ou|comment|combien|pourquoi|est ce|lis|lisez|décris|decris|dis moi|شو|وين|كيف|كم|قديش|هل|ما|ماذا|أين|اين|اقرأ|اقرا|وصف)(?:\s|['’-]|$)/iu.test(normalize(text));
+}
+
 /** Seconds the user has to say "cancel" before an SOS is sent. */
 export const SOS_DELAY_SECONDS = 5;
 

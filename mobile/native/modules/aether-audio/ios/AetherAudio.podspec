@@ -11,4 +11,5 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'AVFoundation'
   s.source_files = '**/*.swift'
+  s.exclude_files = '**/tests/**'
 end

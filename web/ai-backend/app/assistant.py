@@ -3,8 +3,8 @@
 Questions about the past ("what did I ask earlier?", "where did I see my keys?") are answered from the
 user's own last 24 hours instead (app/history_answer.py: past questions and answers plus saved frame captions).
 
-For everything else the assistant finds the frames that show what the question is about (one from just before the question,
-one from a few seconds after), sends them to the vision AI (app/vision_provider.py, Google Gemini) and
+For everything else the assistant waits for a camera frame captured after the question,
+sends it to the vision AI (app/vision_provider.py, Google Gemini) and
 returns one short answer. Without frames, or when the AI is not set up or fails, it says so honestly and
 marks the answer uncertain; it never answers from nothing. The frames are kept as evidence either way, so
 the question, answer and images appear in the history.
@@ -39,9 +39,9 @@ RECENT_WORDS = re.compile(r"\b(just|passed|last|recently|a moment|behind me|went
                           r"(للتو|مررت|قبل قليل|خلفي|الأخير)", re.IGNORECASE)
 LIMITS = {"latest": 2, "recent": 3, "history": 3}
 # "What's in front of me" waits this long after the question, so the camera can settle on what the user
-# means and the answer sees the view from after the question as well as just before it.
+# means and the answer sees the view from after the question.
 AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "3"))
-LATEST_POOL = 10  # latest frames looked at when choosing one from after and one from before the question
+LATEST_POOL = 10  # candidates checked for a new frame after this question
 # Right after Start the first frames need several seconds to arrive (stream online, then picked up and read).
 # If none are there yet, keep checking this much longer before saying the camera shows nothing.
 STARTUP_SECONDS = float(os.getenv("ASK_STARTUP_WAIT_SECONDS", "8"))
@@ -100,25 +100,20 @@ def _captured(frame: dict) -> datetime | None:
         return None
 
 
-def before_and_after(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
-    """The newest view from after the question, then the last view from before it, then any newer others."""
-    dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None),
+def fresh_camera_frames(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
+    """Current-view evidence must have arrived after this question, never an earlier scene."""
+    dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None
+                    and when.tzinfo is not None and when >= asked_at),
                    key=lambda pair: pair[0], reverse=True)
-    after = next((frame for when, frame in dated if when > asked_at), None)
-    before = next((frame for when, frame in dated if when <= asked_at), None)
-    chosen = [frame for frame in (after, before) if frame is not None]
-    for _, frame in dated:
-        if len(chosen) >= limit:
-            break
-        if frame not in chosen:
-            chosen.append(frame)
-    return chosen[:limit]
+    # One newest picture avoids mixing objects from different places while the
+    # user is moving. Recent/history questions retain their multiple pictures.
+    return [frame for _, frame in dated[:min(1, limit)]]
 
 
 def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at: datetime | None = None,
                   wait: float = 0.0, sleep=time.sleep, startup: float = 0.0,
                   clock=time.monotonic) -> tuple[str, list[dict]]:
-    """Frames for the question. A mode that finds nothing falls back to the last 2 minutes."""
+    """Wait for fresh camera evidence; only questions about the past may use older views."""
     mode = choose_mode(question)
     if mode == "latest":
         asked_at = asked_at or datetime.now(UTC)
@@ -126,13 +121,13 @@ def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at
             sleep(wait)
         deadline = clock() + startup
         while True:
-            frames = before_and_after(memory.search(session_id, question, mode, LATEST_POOL), asked_at, LIMITS[mode])
+            frames = fresh_camera_frames(memory.search(session_id, question, mode, LATEST_POOL), asked_at, LIMITS[mode])
             if frames or clock() >= deadline:
                 break
             sleep(CHECK_EVERY)  # the session's first frames have not arrived yet
     else:
         frames = memory.search(session_id, question, mode, LIMITS[mode])
-    if not frames and mode != "recent":
+    if not frames and mode == "history":
         mode, frames = "recent", memory.search(session_id, question, "recent", LIMITS["recent"])
     return mode, frames
 

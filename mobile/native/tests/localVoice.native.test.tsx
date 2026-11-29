@@ -70,7 +70,7 @@ test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale ca
   for (let i = 0; i < 160; i++) emit({ pcm, rms: .1, capture_id: 'old' });
   expect(nativeFetch).toHaveBeenCalledTimes(1);
   for (let i = 0; i < 4; i++) emit({ pcm, rms: .1, capture_id: captureId });
-  for (let i = 0; i < 7; i++) emit({ pcm, rms: 0, capture_id: captureId });
+  for (let i = 0; i < 11; i++) emit({ pcm, rms: 0, capture_id: captureId });
   for (let i = 0; i < 40; i++) await Promise.resolve();
   expect(nativeFetch).toHaveBeenCalledTimes(2);
   const [url, options] = (nativeFetch as jest.Mock).mock.calls[1];
@@ -80,6 +80,18 @@ test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale ca
   expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true);
   expect(heard.end).toHaveBeenCalledTimes(1);
   expect(listeners.size).toBe(0);
+  await stop();
+  expect(audio.stopCapture).toHaveBeenCalledTimes(1);
+});
+
+test('an unavailable barge-in service never starts system dictation over playback', async () => {
+  const audio: any = { prepare: jest.fn(async () => true), stopCapture: jest.fn(async () => {}) };
+  (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
+  const notice = jest.fn(), heard = events();
+  const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
+  const stop = await voice.recognize('en', heard, new AbortController().signal, { duringPlayback: true });
+  expect(recognize).not.toHaveBeenCalled();
+  expect(notice).not.toHaveBeenCalled();
   await stop();
 });
 

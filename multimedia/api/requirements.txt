@@ -2,6 +2,7 @@
 
 # Image processing and numerical operations
 opencv-python>=4.10,<5
+av==19.0.2
 numpy>=1.26,<3
 Pillow>=10,<13
 

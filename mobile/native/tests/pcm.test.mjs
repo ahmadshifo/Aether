@@ -15,9 +15,9 @@ test('silence does not trigger inference; speech ends after bounded silence', ()
   const vad = new UtteranceBuffer(), chunk = new Uint8Array(3200);
   for (let i = 0; i < 300; i++) assert.equal(vad.push(chunk, 0), null);
   for (let i = 0; i < 5; i++) assert.equal(vad.push(chunk, .1), null);
-  for (let i = 0; i < 6; i++) assert.equal(vad.push(chunk, 0), null);
+  for (let i = 0; i < 10; i++) assert.equal(vad.push(chunk, 0), null);
   const wav = vad.push(chunk, 0);
-  assert.ok(wav && wav.length < 60000);
+  assert.ok(wav && wav.length < 65000);
   assert.equal(vad.push(chunk, 0), null);
 });
 test('continuous speech is bounded to 15 seconds and clear drops pending audio', () => {

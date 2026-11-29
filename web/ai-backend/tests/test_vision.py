@@ -106,7 +106,8 @@ class BlockedCameraTests(unittest.TestCase):
     @patch.object(vision_provider, "configured", lambda: True)
     def test_a_clear_lens_is_described_as_usual(self):
         with patch.object(vision_provider, "ask", return_value=("A closed door straight ahead.", False)):
-            result = assistant.answer("what's in front of me", "en", "s", self.Memory(None), wait=0)
+            result = assistant.answer("what's in front of me", "en", "s", self.Memory(None),
+                                      asked_at=NOW - timedelta(seconds=2), wait=0)
         self.assertEqual(result.text, "A closed door straight ahead.")
 
     def test_the_ai_is_told_the_exact_blocked_sentence_and_to_give_states_and_sides(self):

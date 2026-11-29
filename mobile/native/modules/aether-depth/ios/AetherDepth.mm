@@ -45,6 +45,9 @@
 - (instancetype)initWithSource:(RTCVideoSource *)source queue:(dispatch_queue_t)queue {
     if ((self = [super init])) {
         _source = source;
+        // ARKit keeps its full-resolution sensor/depth data. Only the WebRTC
+        // colour output is bounded, avoiding a multi-megapixel encoder on LAN.
+        [_source adaptOutputFormatToWidth:960 height:720 fps:15];
         _capturer = [[RTCVideoCapturer alloc] initWithDelegate:source];
         _queue = queue;
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(background:)

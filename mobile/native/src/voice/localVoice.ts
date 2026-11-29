@@ -77,17 +77,23 @@ export class LocalVoice {
       subscription?.remove(); signal.removeEventListener('abort', abort);
     }
   };
-  recognize = async (language: Language, events: RecognitionEvents, signal: AbortSignal): Promise<() => Promise<void>> => {
+  recognize = async (language: Language, events: RecognitionEvents, signal: AbortSignal, options: { duringPlayback?: boolean } = {}): Promise<() => Promise<void>> => {
     const device = () => recognize(language, { ...events, error: code => {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
     } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil });
-    if (!this.audio || Date.now() < this.unavailableUntil) { this.fallback(language); return device(); }
+    // System dictation can replace the iOS audio session and stop an answer. If
+    // local barge-in is unavailable, leave playback alone; the Stop button works.
+    if (!this.audio || Date.now() < this.unavailableUntil) {
+      if (options.duringPlayback) return async () => {};
+      this.fallback(language); return device();
+    }
     try {
       await this.request('health', { signal }, 3000);
       await this.prepare(signal);
     } catch {
       if (signal.aborted) return async () => {};
+      if (options.duringPlayback) return async () => {};
       this.fallback(language); return device();
     }
     if (signal.aborted) return async () => {};
@@ -97,10 +103,11 @@ export class LocalVoice {
     let stopped = false, processing = false, fallbackStop: (() => Promise<void>) | undefined;
     let idle: ReturnType<typeof setTimeout> | undefined;
     const subscriptions: Subscription[] = [];
-    const release = async () => {
+    let releasing: Promise<void> | undefined;
+    const release = () => releasing ??= (async () => {
       clearTimeout(idle); subscriptions.splice(0).forEach(item => item.remove()); buffer.clear();
       await audio.stopCapture().catch(() => {});
-    };
+    })();
     let stopPromise: Promise<void> | undefined;
     const stop = () => stopPromise ??= (async () => {
       stopped = true; pending.abort(); signal.removeEventListener('abort', abort);
@@ -110,8 +117,10 @@ export class LocalVoice {
     signal.addEventListener('abort', abort, { once: true });
     const fail = async () => {
       if (stopped || signal.aborted) return;
-      processing = true; await release(); this.fallback(language);
+      processing = true; await release();
       if (stopped || signal.aborted) return;
+      if (options.duringPlayback) { events.error('audio-capture'); return; }
+      this.fallback(language);
       try { fallbackStop = await device(); if (stopped) await fallbackStop(); }
       catch { if (!stopped) events.error('audio-capture'); }
     };

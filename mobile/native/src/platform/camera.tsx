@@ -9,7 +9,7 @@ import { duringPermission } from './permissions';
 import type { CameraHandle } from '../session/controller';
 import { WhipPublisher, type Peer, type Transport } from '../streaming/whip';
 import { RecoveringPublisher } from '../streaming/recovery';
-import { preferH264 } from '../streaming/codecs';
+import { preferVP8 } from '../streaming/codecs';
 
 export class GoCamera {
   private active = false;
@@ -96,7 +96,7 @@ export function nativePublisher(camera: CameraHandle, endpoint: string, state: (
     const peer = new rtc.RTCPeerConnection({ iceServers: [] });
     try {
       const transceiver = peer.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
-      preferH264(() => rtc.RTCRtpSender.getCapabilities?.('video'), codecs => transceiver.setCodecPreferences?.(codecs));
+      preferVP8(() => rtc.RTCRtpSender.getCapabilities?.('video'), codecs => transceiver.setCodecPreferences?.(codecs));
     } catch (error) { peer.close(); throw error; }
     const publisher = new WhipPublisher(peer as unknown as Peer, update, nativeFetch);
     return { start: async () => {

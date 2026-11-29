@@ -3,7 +3,7 @@ import { validTranscript } from '../voice/transcript.ts';
 import type { Transport } from '../streaming/whip.ts';
 import { sessionGreeting } from '../voice/sessionGreeting.ts';
 import type { AskRequest, AskResponse } from '../services/teamApi.ts';
-import { callContactName, commandCopy, detectCommand, heardStop, isOwnVoice, sosContactName, SOS_DELAY_SECONDS, type Command } from '../voice/commands.ts';
+import { callContactName, commandCopy, detectCommand, heardStop, isOwnVoice, isInterruptingQuestion, sosContactName, SOS_DELAY_SECONDS, type Command } from '../voice/commands.ts';
 import { batteryWarning, connectionWarning, warningCopy, type Warning } from '../voice/warnings.ts';
 import { batteryAnswer, connectionAnswer, dateAnswer, placeAnswer, timeAnswer, type Place } from '../voice/basics.ts';
 import { ContactLookupError } from '../platform/contactErrors.ts';
@@ -28,7 +28,7 @@ export interface SessionPorts {
   sessionOpened?(signal: AbortSignal): Promise<void>;
   prepareRecognition?(signal: AbortSignal): Promise<void>;
   camera(signal: AbortSignal): Promise<CameraHandle>;
-  recognition(language: Language, events: RecognitionEvents, signal: AbortSignal): Promise<() => Promise<void>>;
+  recognition(language: Language, events: RecognitionEvents, signal: AbortSignal, options?: { duringPlayback?: boolean }): Promise<() => Promise<void>>;
   speak(text: string, language: Language, started: () => void): Promise<'done' | 'cancelled' | 'error'>;
   stopSpeech(): void;
   publish(camera: CameraHandle, id: string, state: (value: Transport) => void): { start(): Promise<void>; stop(): void };
@@ -412,7 +412,7 @@ export class SessionController {
   private play(entry: Entry, resume: boolean) { return this.speakText(entry.answer, entry.language, resume); }
   /** Says a short sentence in the session's language, then goes back to listening. */
   private say(text: string) { return this.speakText(text, this.language, true); }
-  /** Speaks with the microphone off (so the phone never hears itself), then listens again when resume is true.
+  /** Releases question dictation before speaking; a separate guarded listener handles interruptions.
    *  Resolves to true only when the whole text was spoken (not stopped, replaced or talked over). */
   private async speakText(text: string, language: Language, resume: boolean): Promise<boolean> {
     if (this.state.liveCall) { if (resume) void this.listen(this.generation); return false; }
@@ -458,26 +458,29 @@ export class SessionController {
   private listenForStop(g: number, token: number, speaking: string) {
     if (!this.ports.recognitionAvailable || this.stopRequest) return;
     const request = new AbortController(); this.stopRequest = request;
-    const current = () => this.valid(g) && token === this.speechGeneration && this.state.phase === 'speaking' && !request.signal.aborted;
+    const speakingNow = () => this.valid(g) && token === this.speechGeneration && this.state.phase === 'speaking';
+    const current = () => speakingNow() && this.stopRequest === request && !request.signal.aborted;
     this.stopListener = this.ports.recognition(this.language, {
       start: () => {}, error: () => {},
       result: (heard, final, confidence) => {
-        if (!current()) return;
+        if (!current() || !final || isOwnVoice(heard, speaking)) return;
         if (heardStop(heard, speaking)) { this.stoppedBy = token; this.ports.stopSpeech(); return; }
-        if (!final || isOwnVoice(heard, speaking)) return;
         const command = detectCommand(heard);
         // During an SOS countdown only "cancel" counts, as when listening normally.
-        if (this.state.sos === 'countdown' ? command !== 'cancel' : !command && !validTranscript(heard, confidence)) return;
+        if (this.state.sos === 'countdown' ? command !== 'cancel' : !command && (!validTranscript(heard, confidence) || !isInterruptingQuestion(heard))) return;
         this.stoppedBy = token;
         this.interruption = { token, text: heard, command };
         this.ports.stopSpeech();
       },
       end: () => {
         if (!current()) return;
-        this.stopRequest = undefined; this.stopListener = undefined;
-        setTimeout(() => { if (current()) this.listenForStop(g, token, speaking); }, 200);
+        // Fully retire this capture before the next one. An old abort/stop must
+        // never close the microphone belonging to a later question.
+        void this.endStopListener().then(() => {
+          setTimeout(() => { if (speakingNow()) this.listenForStop(g, token, speaking); }, 200);
+        });
       },
-    }, request.signal).catch(() => async () => {});
+    }, request.signal, { duringPlayback: true }).catch(() => async () => {});
   }
   private async endStopListener() {
     const pending = this.stopListener, request = this.stopRequest;

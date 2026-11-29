@@ -22,6 +22,8 @@ pod --version
 xcrun --sdk macosx clang++ -std=c++17 -Wall -Wextra -Werror \
   modules/aether-depth/ios/tests/DepthSamplesTest.cpp -o "$out/depth-samples-test"
 "$out/depth-samples-test"
+xcrun swiftc modules/aether-audio/ios/VoiceWav.swift modules/aether-audio/ios/tests/VoiceWavTests.swift -o "$out/voice-wav-test"
+"$out/voice-wav-test"
 node scripts/expo.mjs prebuild --platform ios --no-install
 
 # These overrides belong only to this development binary. The regular app config

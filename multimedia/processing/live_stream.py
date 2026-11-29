@@ -31,14 +31,6 @@ class StreamError(RuntimeError):
     pass
 
 
-# The phone's WebRTC encoder starts small and raises the video size within seconds (352x640 -> 528x960 ->
-# 720x1280). OpenCV's FFmpeg reader does not follow a size change in the middle of a stream: it keeps returning
-# the last picture from before the change while frames still arrive. A live camera never repeats a picture
-# exactly (sensor noise), so this long without any change means the reader is stuck: reconnect, which reads
-# the stream at its current size.
-FROZEN_RECONNECT_SECONDS = 3.0
-
-
 @dataclass(frozen=True)
 class LiveFrame:
     session_id: UUID
@@ -47,33 +39,6 @@ class LiveFrame:
     arrived_at: datetime
     monotonic_time: float
     segment: int
-
-
-def _open_capture(cv2, url, settings):
-    """Native timeouts are optional; subprocess watchdog is always mandatory."""
-    backend = cv2.CAP_FFMPEG
-    params = []
-    for name, seconds in (("CAP_PROP_OPEN_TIMEOUT_MSEC", settings.open_timeout_seconds),
-                          ("CAP_PROP_READ_TIMEOUT_MSEC", settings.read_timeout_seconds)):
-        value = getattr(cv2, name, None)
-        if value is not None:
-            params.extend([value, max(1, int(seconds * 1000))])
-    capture = None
-    try:
-        capture = cv2.VideoCapture(url, backend, params) if params else cv2.VideoCapture(url, backend)
-        if capture.isOpened():
-            return capture, bool(params)
-    except Exception:
-        pass
-    if capture is not None:
-        capture.release()
-    # Some FFmpeg builds reject the open-only timeout properties. Do not switch
-    # to an arbitrary backend/transport; retain the killable process watchdog.
-    capture = cv2.VideoCapture(url, backend)
-    if not capture.isOpened():
-        capture.release()
-        raise StreamError("RTSP connection could not be opened or decoded.")
-    return capture, False
 
 
 def _capture_worker(url, settings, frames, control, decoded, invalid, stop):
@@ -87,17 +52,11 @@ def _capture_worker(url, settings, frames, control, decoded, invalid, stop):
         # dedicated child; send safe diagnostic codes through the control pipe.
         with open(os.devnull, "w") as devnull:
             os.dup2(devnull.fileno(), 2)
-        import cv2
+        from .video_capture import VideoCapture
         from .image_utils import validate_image
-        set_level = getattr(cv2, "setLogLevel", None)
-        if callable(set_level):
-            set_level(0)
-        if not cv2.videoio_registry.hasBackend(cv2.CAP_FFMPEG):
-            raise StreamError("FFmpeg backend unavailable.")
-        capture, native_timeouts = _open_capture(cv2, url, settings)
-        control.send(("opened", native_timeouts))
+        capture = VideoCapture(url, settings)
+        control.send(("opened", True))
         failures = 0
-        last_view, same_since = None, None
         while not stop.is_set():
             success, image = capture.read()
             try:
@@ -114,14 +73,6 @@ def _capture_worker(url, settings, frames, control, decoded, invalid, stop):
                     raise StreamError("No valid decoded frames.")
                 continue
             failures = 0
-            view, now = image[::16, ::16].copy(), time.monotonic()
-            if last_view is not None and view.shape == last_view.shape and np.array_equal(view, last_view):
-                same_since = now if same_since is None else same_since
-                if now - same_since >= FROZEN_RECONNECT_SECONDS:
-                    raise StreamError("Decoded picture stopped changing.")
-            else:
-                same_since = None
-            last_view = view
             with decoded.get_lock():
                 decoded.value += 1
                 sequence = decoded.value

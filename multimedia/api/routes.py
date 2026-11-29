@@ -70,6 +70,8 @@ def merge_live_frames(memory, stored, session_id, mode, limit, now, settings):
     the window. Live relevance is freshness within the window, never a claim about content."""
     seconds = settings.latest_seconds if mode == "latest" else settings.recent_seconds
     now = as_utc(now)
+    if mode == "latest" and memory is not None and memory.state(session_id).get("frozen_since"):
+        return []
     live = memory.frames(session_id, since=now - timedelta(seconds=seconds)) if memory is not None else []
     seen = {str(frame["frame_id"]) for frame in stored}
     extra = []
