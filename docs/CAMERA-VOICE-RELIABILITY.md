@@ -71,12 +71,21 @@ scheduling playback. Playback no longer rewires an already-running audio unit.
 The build now exercises that same graph with macOS offline rendering, successively
 feeding 16/24/44.1/48 kHz WAV inputs and checking duration and audible PCM output.
 This supplements the WAV parser checks; it does not prove iPhone microphone/AEC
-behavior. A replacement IPA and physical Start/playback acceptance are pending.
+behavior.
 
 The first replacement workflow stopped before compilation because its timeout
 test still advanced only 40 seconds after the request budget became 60 seconds.
 The test now checks that the request is pending at 59,999 ms, times out at 60,000 ms,
 and still cancels immediately when explicitly aborted.
+
+Replacement build 18 succeeded from commit `4a6f8cf`:
+https://github.com/ahmadshifo/Aether/actions/runs/46260531147
+All 169 logic tests, 95 UI tests, typecheck/lint, platform exports, and the native
+WAV/graph rendering checks passed. The downloaded IPA's SHA-256 matched its build
+manifest. Sideloadly selected that build-18 file, progressed from obtaining the
+team ID to Done / 100%, and installed it on the connected iPhone. Physical
+Start/greeting and full-answer acceptance are pending the user's check; build 16
+must not be treated as a working release.
 
 ## Phone acceptance after installing the updated binary
 
