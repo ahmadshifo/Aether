@@ -117,5 +117,34 @@ class BlockedCameraTests(unittest.TestCase):
         self.assertIn("tipped over", instructions)
 
 
+class TransportRecoveryTests(unittest.TestCase):
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_transient_timeout_retries_inside_remaining_budget(self):
+        with patch.object(vision_provider, "_post", side_effect=[TimeoutError(), reply("Blue.")]) as post, \
+             patch.object(vision_provider.time, "monotonic", side_effect=[0, 0, 21, 21]):
+            self.assertEqual(vision_provider.ask("color", "en", [(b"synthetic", 0)]), ("Blue.", False))
+        self.assertEqual([call.args[-1] for call in post.call_args_list], [20, 9])
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_transport_failure_does_not_retry_forever(self):
+        with patch.object(vision_provider, "_post", side_effect=TimeoutError()) as post:
+            with self.assertRaises(VisionUnavailable):
+                vision_provider.ask("color", "en", [(b"synthetic", 0)])
+        self.assertEqual(post.call_count, 2)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_quota_is_not_retried(self):
+        import io
+        from urllib.error import HTTPError
+        with patch.object(vision_provider, "_post", side_effect=HTTPError("private", 429, "limit", {}, io.BytesIO(b"limit"))) as post:
+            with self.assertRaises(VisionUnavailable) as error:
+                vision_provider.ask("color", "en", [(b"synthetic", 0)])
+        self.assertEqual(error.exception.reason, "quota")
+        self.assertEqual(post.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

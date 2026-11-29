@@ -5,6 +5,11 @@ Docker/local speech work documented in LOCAL-VOICE-VALIDATION.md.
 
 ## 2026-11-29 voice regression follow-up
 
+**Physical follow-up:** build 15 did not resolve the user's speech cutoff. They
+also observed stale/missing camera answers. See [CAMERA-VOICE-RELIABILITY.md](CAMERA-VOICE-RELIABILITY.md)
+for the subsequent investigation, code changes and acceptance status. The checks
+below are evidence of synthetic inference, not proof that build 15 works on-device.
+
 The phone user reported cut-off speech in all languages, even while silent, and
 requested speech recognition independent of interface language. Build 14 was
 installed successfully but does not contain the native playback correction below.

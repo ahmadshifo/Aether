@@ -25,7 +25,8 @@ log = logging.getLogger("ai.vision")
 
 # The phone waits 20 s for an answer and the assistant first waits about 3 s for the frames, so the AI gets at
 # most this long in total (retries included); after that the user hears "I couldn't get an answer".
-BUDGET_SECONDS = 13.0
+BUDGET_SECONDS = 30.0
+REQUEST_SECONDS = 20.0
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # What the user hears when the lens is covered (the assistant also says it without asking the AI).
 BLOCKED = {
@@ -165,7 +166,7 @@ def generate(make_body, parse):
         if left < 2:
             break
         try:
-            return parse(_post(model, key, make_body(thinking), left))
+            return parse(_post(model, key, make_body(thinking), min(left, REQUEST_SECONDS)))
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:300]
             if error.code == 429:
@@ -177,8 +178,15 @@ def generate(make_body, parse):
                 continue  # Google's side was busy: one quick retry
             log.warning("Gemini answered HTTP %s", error.code)
             raise VisionUnavailable("failed", f"HTTP {error.code}") from None
-        except (urllib.error.URLError, OSError, ValueError) as error:
-            log.warning("Gemini request failed: %s", error)
+        except (urllib.error.URLError, OSError) as error:
+            log.warning("Gemini transport failed: %s", type(error).__name__)
+            # One retry within the shared deadline, not an unlimited wait or a
+            # retry on quota/authentication errors. A slow network is not no AI.
+            if attempt < 1 and deadline - time.monotonic() >= 2:
+                continue
+            raise VisionUnavailable("failed", type(error).__name__) from None
+        except ValueError as error:
+            log.warning("Gemini returned an invalid response: %s", type(error).__name__)
             raise VisionUnavailable("failed", type(error).__name__) from None
         except VisionUnavailable as error:
             log.warning("Gemini gave no usable answer: %s", error)

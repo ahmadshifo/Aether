@@ -30,15 +30,25 @@ The earlier synthetic voice tests did not establish physical iPhone acceptance.
   answer. Final Stop/SOS/commands and recognizable questions still can.
 - Mobile: allow 1.1 seconds of silence inside a question instead of 0.65 seconds.
   The 15-second capture cap and EN/AR/FR automatic recognition remain.
+- AI backend/mobile: a real French vision request timed out at the old 13-second
+  budget. Use a 30-second total budget, with at most one transport retry; quota
+  errors are not retried. The phone waits up to 60 seconds for the whole ask path.
 
 ## Validation
 
 TypeScript and lint pass. Native UI: 95 passed. Native logic: 167 passed before
 two additional interruption regressions; the focused regression run passes 31
-tests including those additions. Backend: 73 tests, 2 skipped. Multimedia:
+tests including those additions. Backend: 76 tests, 2 skipped. Multimedia:
 879 passed, 79 opt-in tests skipped. Live stream and iPhone build checks are
 recorded below when complete. These counts are automated checks, not physical
 microphone, acoustic echo cancellation or camera acceptance.
+
+Real MediaMTX/FFmpeg checks passed for H.264 decoding, bounded analysis queues,
+publisher disconnect/reconnect, and VP8. The VP8 test obtained three different
+fresh images with one decoder connection. The real Gemini client correctly
+answered synthetic red/green/blue images in English, Arabic and French. The
+initial French request timed out; the follow-up completed in 1.25 seconds.
+This small check confirms the configured provider works, not scene accuracy.
 
 ## Phone acceptance after installing the updated binary
 

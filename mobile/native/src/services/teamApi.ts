@@ -22,7 +22,7 @@ export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onU
     let response: Response;
     try { response = await boundedFetch(origin + path, { method, signal, credentials: 'include', cache: 'no-store',
       // A new stream can need 3s after the question + 8s for first frames + 13s for vision.
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs ?? (path === '/api/v1/ask' ? 40000 : 20000), fetcher); }
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs ?? (path === '/api/v1/ask' ? 60000 : 20000), fetcher); }
     catch { throw Error(signal.aborted ? 'cancelled' : 'server_unavailable'); }
     if (signal.aborted) throw Error('cancelled');
     if (response.status === 401) { onUnauthorized(); throw Error('auth_lost'); }
