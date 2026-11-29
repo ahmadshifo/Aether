@@ -32,6 +32,13 @@ installed successfully but does not contain the native playback correction below
 - Supertonic is retained: these samples contain the complete answer before phone
   playback. A new iPhone build and physical playback/barge-in checks remain
   necessary; compiling alone does not prove the user-reported cutoff is resolved.
+- Follow-up build 15 succeeded: https://github.com/ahmadshifo/Aether/actions/runs/46251642944
+  Native source commit a8b1c0e; subsequent commits change only voice-service code,
+  tests and documentation. Artifact checksum verified; Sideloadly showed Done,
+  100% after installing this build on the connected iPhone. The automatic ASR
+  Docker update is healthy. Physical recognition/playback confirmation is pending.
+- Android native audio compilation also passed for a8b1c0e:
+  https://github.com/ahmadshifo/Aether/actions/runs/46251641981
 
 Run the real check with the voice Docker services healthy:
 
