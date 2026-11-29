@@ -6,7 +6,8 @@ import { boundedFetch } from '../platform/config';
 import { nativeFetch } from '../platform/network';
 import { duringPermission } from '../platform/permissions';
 import { prepareRecognition, recognize } from './recognition';
-import { decode64, encode64, UtteranceBuffer } from './pcm';
+import { decode64, UtteranceBuffer } from './pcm';
+import { playWav } from './playback';
 
 type Subscription = { remove(): void };
 interface MemoryAudio {
@@ -56,8 +57,6 @@ export class LocalVoice {
     if (signal.aborted) return 'cancelled';
     if (!this.audio || Date.now() < this.unavailableUntil) { this.fallback(language); return null; }
     let subscription: Subscription | undefined;
-    const abort = () => { void this.stopPlayback(); };
-    signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await this.request('tts', { method: 'POST', signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: language }) }, 30000);
@@ -71,7 +70,7 @@ export class LocalVoice {
         if (__DEV__) console.info('Aether voice: native playback started');
         onStart();
       } });
-      const result = await this.audio.play(encode64(wav), rate, playbackId);
+      const result = await playWav(this.audio, wav, rate, playbackId, signal);
       if (__DEV__) console.info('Aether voice: native playback completed', result);
       if (!signal.aborted) this.restored();
       return signal.aborted ? 'cancelled' : result;
@@ -80,7 +79,7 @@ export class LocalVoice {
       if (signal.aborted) return 'cancelled';
       this.fallback(language); return null;
     } finally {
-      subscription?.remove(); signal.removeEventListener('abort', abort);
+      subscription?.remove();
     }
   };
   recognize = async (language: Language, events: RecognitionEvents, signal: AbortSignal, options: { duringPlayback?: boolean } = {}): Promise<() => Promise<void>> => {
@@ -106,7 +105,7 @@ export class LocalVoice {
     const audio = this.audio, buffer = new UtteranceBuffer();
     const captureId = `${Date.now()}-${Math.random()}`;
     const pending = new AbortController();
-    let stopped = false, processing = false, fallbackStop: (() => Promise<void>) | undefined;
+    let stopped = false, processing = false, speechStarted = false, fallbackStop: (() => Promise<void>) | undefined;
     let idle: ReturnType<typeof setTimeout> | undefined;
     let diagnostic: ReturnType<typeof setTimeout> | undefined;
     let chunks = 0, peak = 0;
@@ -138,6 +137,10 @@ export class LocalVoice {
       chunks++; peak = Math.max(peak, event.rms);
       let wav: Uint8Array | null;
       try { wav = buffer.push(decode64(event.pcm), event.rms); } catch { void fail(); return; }
+      if (!speechStarted && (buffer.hasSpeech || wav)) {
+        speechStarted = true;
+        events.speechStart?.();
+      }
       if (!wav) return;
       processing = true;
       void (async () => {

@@ -26,7 +26,7 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
   const detailsRef = useRef<React.ComponentRef<typeof View>>(null);
   const restoreFocus = useCallback(() => { const id = findNodeHandle(detailsRef.current); if (id) AccessibilityInfo.setAccessibilityFocus(id); }, []);
   const layout = assistantLayout(height, insets.bottom, dimensions.fontScale);
-  const phase = media.phase === 'greeting' ? n.openingGreeting : media.phase === 'unavailable' ? n.unavailable : media.phase === 'error' ? n.error : media.phase === 'starting' ? m.starting : media.phase === 'idle' ? m.ready : m[media.phase];
+  const phase = media.liveCall ? liveCopy[language].active : media.phase === 'greeting' ? n.openingGreeting : media.phase === 'unavailable' ? n.unavailable : media.phase === 'error' ? n.error : media.phase === 'starting' ? m.starting : media.phase === 'idle' ? m.ready : m[media.phase];
   const errors = [...new Set([media.cameraError, media.voiceError === 'silence' ? '' : media.voiceError, media.error,
     media.transport === 'failed' ? 'transportFailed' : '', media.registry === 'failed' ? 'registry_failed' : ''].filter(Boolean))];
   const errorText = (code: string) => n[code as keyof typeof n] as string || n.error;
@@ -58,7 +58,7 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
         {media.active && media.camera && media.depthState === 'near' && <View pointerEvents="none" style={{ backgroundColor: colors.dangerBg, padding: 12, borderRadius: 10 }}>
           <T accessibilityLiveRegion="none" style={{ color: colors.danger }}>{d.near}</T>
         </View>}
-        {media.active && media.phase === 'paused' && <Button label={m.resume} onPress={() => controller.resume()} />}
+        {media.active && !media.liveCall && media.phase === 'paused' && <Button label={m.resume} onPress={() => controller.resume()} />}
         {!!errors.length && <Pressable accessibilityRole="button" accessibilityLabel={errorText(errors[0])} accessibilityHint={n.details} onPress={() => setDetails(true)} style={{ padding: 12, backgroundColor: colors.dangerBg, borderRadius: 10 }}><T numberOfLines={2} style={{ color: colors.danger }}>{errorText(errors[0])}</T></Pressable>}
         {media.active && media.camera && (media.transport === 'failed' || media.registry === 'failed') && <Button label={h.retryStream} onPress={() => controller.retryStream()} />}
       </View>

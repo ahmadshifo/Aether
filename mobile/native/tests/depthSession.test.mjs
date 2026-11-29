@@ -60,7 +60,8 @@ async function session(t, language = 'en', overrides = {}) {
   assert.equal(controller.getSnapshot().phase, 'listening');
   spoken.length = 0; // The opening greeting has completed.
   return {
-    controller, camera, spoken, history, requests, picture, photos: () => photos,
+    controller, camera, spoken, history, requests, picture, recognizers, photos: () => photos,
+    beginSpeech() { recognizers.at(-1).speechStart?.(); },
     read(value) { reading = value; },
     partial(text) { recognizers.at(-1).result(text, false); },
     async say(text, final = true) { recognizers.at(-1).result(text, final); await settle(); },
@@ -72,6 +73,75 @@ async function session(t, language = 'en', overrides = {}) {
     },
   };
 }
+
+test('local PCM activity protects a question before any transcript is available', async t => {
+  const h = await session(t);
+  h.beginSpeech();
+  // A late native capture-start acknowledgement must not erase speech activity.
+  h.recognizers.at(-1).start();
+  assert.equal(h.controller.getSnapshot().phase, 'hearing');
+  await h.range(1.5); await h.range(1.4);
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(h.requests, []);
+  await h.say('Read the sign');
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.history.length, 1);
+});
+
+test('a nearby warning does not open concurrent dictation and listening resumes after playback', async t => {
+  let calls = 0, finish;
+  const h = await session(t, 'en', { speak: async (_, __, start) => {
+    start();
+    if (++calls === 1) return 'done';
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  const before = h.recognizers.length;
+  await h.range(1.5); await h.range(1.4);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  await h.advance(5000);
+  assert.equal(h.recognizers.length, before);
+  finish('done'); await settle();
+  await h.advance(450);
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+  assert.equal(h.recognizers.length, before + 1);
+  // An event from the retired pre-warning capture cannot claim the new input.
+  h.recognizers[before - 1].speechStart();
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+});
+
+for (const failure of ['error', 'reject']) {
+  test(`a ${failure} from nearby-warning speech cannot leave recognition paused`, async t => {
+    let calls = 0;
+    const h = await session(t, 'en', { speak: async (_, __, start) => {
+      start();
+      if (++calls === 1 || calls > 2) return 'done';
+      if (failure === 'reject') throw Error('audio failed');
+      return 'error';
+    } });
+    await h.range(1.5); await h.range(1.4);
+    await h.advance(450);
+    assert.equal(h.controller.getSnapshot().phase, 'listening');
+    await h.say('Read the sign');
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.history.length, 1);
+  });
+}
+
+test('manually pausing during a nearby warning prevents its late completion from restarting input', async t => {
+  let calls = 0, finish;
+  const h = await session(t, 'en', { speak: async (_, __, start) => {
+    start();
+    if (++calls === 1) return 'done';
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  await h.range(1.5); await h.range(1.4);
+  const before = h.recognizers.length;
+  h.controller.pause();
+  finish('error'); await settle();
+  await h.advance(1000);
+  assert.equal(h.controller.getSnapshot().phase, 'paused');
+  assert.equal(h.recognizers.length, before);
+});
 
 for (const [lang, question] of [
   ['en', 'How far is it?'],

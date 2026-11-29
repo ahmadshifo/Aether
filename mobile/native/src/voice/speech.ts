@@ -22,6 +22,7 @@ export class SpeechOwner {
     this.request?.abort(); this.request = undefined;
     this.generation++; this.finish?.('cancelled'); this.finish = undefined;
     this.stopping = Promise.all([Speech.stop().catch(() => {}), this.local?.stopPlayback()]).then(() => {});
+    return this.stopping;
   };
   speak = async (text: string, language: Language, onStart: () => void): Promise<'done' | 'error' | 'cancelled'> => {
     if (!this.local) return this.deviceSpeak(text, language, onStart);

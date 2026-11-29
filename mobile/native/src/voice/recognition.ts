@@ -25,6 +25,7 @@ export async function recognize(language: Language, events: RecognitionEvents, s
   let startTimer: ReturnType<typeof setTimeout>;
   const subscriptions = [
     module.addListener('start', () => { clearTimeout(startTimer); if (!stopped && !signal.aborted) events.start(); }),
+    module.addListener('speechstart', () => { if (!stopped && !signal.aborted) events.speechStart?.(); }),
     module.addListener('result', event => { if (!stopped && !signal.aborted) { const result = event.results[0]; if (result) events.result(result.transcript, event.isFinal, result.confidence); } }),
     module.addListener('error', event => { if (!stopped && !signal.aborted) events.error(event.error); }),
     module.addListener('end', () => { ended = true; clearTimeout(startTimer); finishStop?.(); if (!stopped && !signal.aborted) events.end(); }),

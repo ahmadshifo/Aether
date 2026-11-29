@@ -3,7 +3,7 @@ import { validTranscript } from '../voice/transcript.ts';
 import type { Transport } from '../streaming/whip.ts';
 import { sessionGreeting } from '../voice/sessionGreeting.ts';
 import type { AskRequest, AskResponse } from '../services/teamApi.ts';
-import { callContactName, commandCopy, detectCommand, heardStop, isOwnVoice, isInterruptingQuestion, sosContactName, SOS_DELAY_SECONDS, type Command } from '../voice/commands.ts';
+import { callContactName, commandCopy, detectCommand, isStopPhrase, isOwnVoice, isInterruptingQuestion, sosContactName, SOS_DELAY_SECONDS, type Command } from '../voice/commands.ts';
 import { batteryWarning, connectionWarning, warningCopy, type Warning } from '../voice/warnings.ts';
 import { batteryAnswer, connectionAnswer, dateAnswer, placeAnswer, timeAnswer, type Place } from '../voice/basics.ts';
 import { ContactLookupError } from '../platform/contactErrors.ts';
@@ -17,7 +17,7 @@ export interface CameraHandle {
   readDepth?(): DepthReading | null;
   depthSnapshot?(): Promise<DepthSnapshot | null>;
 }
-export interface RecognitionEvents { start(): void; result(text: string, final: boolean, confidence?: number): void; end(): void; error(code: string): void }
+export interface RecognitionEvents { start(): void; speechStart?(): void; result(text: string, final: boolean, confidence?: number): void; end(): void; error(code: string): void }
 export interface SessionPorts {
   ask?(request: AskRequest, signal: AbortSignal): Promise<AskResponse>;
   location?(signal: AbortSignal, timeoutMs?: number): Promise<HistoryLocation | undefined>;
@@ -30,7 +30,7 @@ export interface SessionPorts {
   camera(signal: AbortSignal): Promise<CameraHandle>;
   recognition(language: Language, events: RecognitionEvents, signal: AbortSignal, options?: { duringPlayback?: boolean }): Promise<() => Promise<void>>;
   speak(text: string, language: Language, started: () => void): Promise<'done' | 'cancelled' | 'error'>;
-  stopSpeech(): void;
+  stopSpeech(): void | Promise<void>;
   publish(camera: CameraHandle, id: string, state: (value: Transport) => void): { start(): Promise<void>; stop(): void };
   register(action: 'start' | 'stop', id: string): Promise<void>;
   keepAwake(active: boolean): void;
@@ -98,7 +98,7 @@ export class SessionController {
   private warned = new Set<Warning>();
   private pendingWarnings: Warning[] = [];
   private stopBattery?: () => void;
-  // While the phone talks it still listens (see listenForStop): "stop", a command or a new question cuts it off.
+  // During playback, commands and new questions can interrupt; spoken Stop is ignored.
   // stoppedBy is the speech it stopped; interruption is what the user said, handled once the speech has ended.
   private stopListener?: Promise<() => Promise<void>>;
   private stopRequest?: AbortController;
@@ -201,10 +201,12 @@ export class SessionController {
       const enabled = this.ports.nearbyWarningsEnabled?.() !== false;
       const visual = status === 'near' && !enabled ? 'measuring' : status;
       if (visual !== this.state.depthState) this.set({ depthState: visual });
-      if (!enabled || status !== 'near' || this.state.sos === 'countdown' || this.state.sos === 'sending' || this.state.phase === 'paused') return;
+      if (!enabled || status !== 'near' || this.state.liveCall || this.state.sos === 'countdown' || this.state.sos === 'sending' || this.state.phase === 'paused') return;
       if (detector.takeHaptic(now)) this.ports.buzz?.(2);
       if (!['listening', 'unavailable'].includes(this.state.phase) || !detector.takeAlert(now)) return;
-      void this.say(depthCopy[this.language].near);
+      // A brief automatic alert owns audio until it finishes. Do not open a
+      // second recognizer over it, and never strand input if warning TTS fails.
+      void this.speakText(depthCopy[this.language].near, this.language, true, { interruptible: false, resumeOnError: true });
     }, 200);
   }
   private publishCamera(g: number, id: string, capture: CameraHandle) {
@@ -238,12 +240,14 @@ export class SessionController {
     const g = this.generation;
     if (!this.valid(g) || this.state.sos === 'countdown' || this.state.sos === 'sending') return false;
     this.questionGeneration++; this.questionRequest?.abort(); this.speechGeneration++;
-    this.ports.stopSpeech(); await this.endStopListener(); await this.silenceInput();
+    await this.ports.stopSpeech(); await this.endStopListener(); await this.silenceInput();
     if (!this.valid(g)) return false;
-    this.set({ liveCall: true, phase: 'greeting' });
+    this.set({ liveCall: true, phase: 'greeting', voiceError: '' });
     await announce();
     if (!this.valid(g) || !this.state.liveCall) return false;
-    await this.listen(g); return true;
+    // WebRTC owns audio during a caregiver call. A second microphone engine
+    // can stop its playout and falsely trigger the device-recognition fallback.
+    this.set({ phase: 'paused' }); return true;
   }
   finishLiveVoice() {
     if (!this.state.liveCall) return;
@@ -251,7 +255,7 @@ export class SessionController {
     this.ports.stopSpeech();
     if (this.state.active) void this.listen(this.generation);
   }
-  endLiveVoice() { this.liveHangup?.(); this.finishLiveVoice(); }
+  endLiveVoice() { if (this.liveHangup) this.liveHangup(); else this.finishLiveVoice(); }
   /** Says a warning now if the phone is just listening; otherwise as soon as it is listening again. */
   private warn(warning: Warning) {
     // A newer connection warning replaces an older one that wasn't said yet ("lost" then "back" = nothing to say).
@@ -280,9 +284,9 @@ export class SessionController {
     if (this.state.transport === 'failed') this.publishCamera(g, id, this.capture);
   }
   private async listen(g: number) {
-    if (!this.valid(g) || !this.ports.recognitionAvailable) return;
+    if (!this.valid(g) || !this.ports.recognitionAvailable || this.state.liveCall) return;
     await this.silenceInput();
-    if (!this.valid(g)) return;
+    if (!this.valid(g) || this.state.liveCall) return;
     const r = ++this.recognitionGeneration;
     const request = new AbortController(); this.recognitionRequest = request;
     const valid = () => this.valid(g) && r === this.recognitionGeneration && !request.signal.aborted;
@@ -291,9 +295,14 @@ export class SessionController {
       const pending = Promise.resolve().then(() => !valid() ? async () => {} : this.ports.recognition(this.language, {
         start: () => {
           if (!valid()) return;
+          // Native PCM can arrive before startCapture's promise settles.
+          if (this.state.phase === 'hearing') return;
           this.set({ phase: 'listening' });
           if (this.buzzWhenListening && !this.pendingWarnings.length) { this.buzzWhenListening = false; this.ports.buzz?.(1); }
           this.sayWarnings();
+        },
+        speechStart: () => {
+          if (valid() && ['starting', 'listening'].includes(this.state.phase)) this.set({ phase: 'hearing' });
         },
         result: (text, final, confidence) => {
           if (!valid() || !['starting', 'listening', 'hearing'].includes(this.state.phase)) return;
@@ -414,22 +423,23 @@ export class SessionController {
   private say(text: string) { return this.speakText(text, this.language, true); }
   /** Releases question dictation before speaking; a separate guarded listener handles interruptions.
    *  Resolves to true only when the whole text was spoken (not stopped, replaced or talked over). */
-  private async speakText(text: string, language: Language, resume: boolean): Promise<boolean> {
+  private async speakText(text: string, language: Language, resume: boolean,
+    options: { interruptible?: boolean; resumeOnError?: boolean } = {}): Promise<boolean> {
     if (this.state.liveCall) { if (resume) void this.listen(this.generation); return false; }
     const g = this.generation, token = ++this.speechGeneration;
-    this.ports.stopSpeech(); await this.endStopListener(); await this.silenceInput();
+    if (options.interruptible === false) this.set({ phase: 'speaking' });
+    await this.ports.stopSpeech(); await this.endStopListener(); await this.silenceInput();
     if (token !== this.speechGeneration || !this.ports.allowed() || g !== this.generation) return false;
-    let result = await this.ports.speak(text, language, () => {
+    const result = await this.ports.speak(text, language, () => {
       if (token !== this.speechGeneration || !this.ports.allowed()) return;
       this.set({ phase: 'speaking' });
-      if (resume && this.valid(g)) this.listenForStop(g, token, text);
-    });
+      if (resume && options.interruptible !== false && this.valid(g)) this.listenForStop(g, token, text);
+    }).catch(() => 'error' as const);
     await this.endStopListener();
     const heard = this.interruption?.token === token ? this.interruption : undefined;
     if (heard) this.interruption = undefined;
     if (token !== this.speechGeneration || !this.ports.allowed() || g !== this.generation) return false;
     const finished = result === 'done' && this.stoppedBy !== token && !heard;
-    if (this.stoppedBy === token) result = 'done';  // the user said "stop": go straight back to listening
     if (heard && resume && this.valid(g)) {
       // The user spoke over the answer: run their command or ask their question now, instead of listening again.
       this.set({ phase: 'hearing', transcript: heard.text });
@@ -443,17 +453,16 @@ export class SessionController {
       return false;
     }
     this.set({ phase: this.state.active ? 'paused' : 'idle', ...(result === 'error' ? { voiceError: 'tts_failed' } : {}) });
-    if (result === 'done' && resume && this.valid(g) && this.ports.recognitionAvailable) {
+    if ((result === 'done' || result === 'error' && options.resumeOnError) && resume && this.valid(g) && this.ports.recognitionAvailable) {
       this.buzzWhenListening = true;
       this.retryTimer = setTimeout(() => { this.retryTimer = undefined; if (this.valid(g)) void this.listen(g); }, 450);
     } else if (this.valid(g) && this.ports.preview) this.set({ phase: 'unavailable' });
     return finished;
   }
   /**
-   * While the phone is talking it keeps listening, so the user never has to wait: "stop" stops it, and a command
-   * (SOS, cancel, camera off...) or a new question stops it and is handled right away. What the phone hears of its
-   * own voice is ignored (heardStop and isOwnVoice compare it with the text being read). The recognizer may end on
-   * its own during a long answer, so it starts again.
+   * While speaking, relevant commands and new questions can be handled immediately.
+   * Spoken Stop phrases and the phone's own voice are ignored. Cancelling an SOS
+   * countdown remains available. Recognition may end during a long answer and restart.
    */
   private listenForStop(g: number, token: number, speaking: string) {
     if (!this.ports.recognitionAvailable || this.stopRequest) return;
@@ -464,8 +473,10 @@ export class SessionController {
       start: () => {}, error: () => {},
       result: (heard, final, confidence) => {
         if (!current() || !final || isOwnVoice(heard, speaking)) return;
-        if (heardStop(heard, speaking)) { this.stoppedBy = token; this.ports.stopSpeech(); return; }
         const command = detectCommand(heard);
+        // "Stop" is also a cancel alias. Do not let that path interrupt an
+        // ordinary answer after removing the spoken Stop feature.
+        if (this.state.sos !== 'countdown' && (isStopPhrase(heard) || command === 'cancel')) return;
         // During an SOS countdown only "cancel" counts, as when listening normally.
         if (this.state.sos === 'countdown' ? command !== 'cancel' : !command && (!validTranscript(heard, confidence) || !isInterruptingQuestion(heard))) return;
         this.stoppedBy = token;
@@ -656,7 +667,7 @@ export class SessionController {
   resume() {
     const g = this.generation;
     const resume = () => {
-      if (!this.valid(g) || !['paused', 'unavailable'].includes(this.state.phase)) return;
+      if (!this.valid(g) || this.state.liveCall || !['paused', 'unavailable'].includes(this.state.phase)) return;
       this.retries = 0; this.set({ error: '' });
       if (this.ports.recognitionAvailable) { this.set({ phase: 'starting' }); void this.listen(g); }
       else this.set({ phase: 'unavailable' });

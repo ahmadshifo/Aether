@@ -27,6 +27,9 @@ export class UtteranceBuffer {
   private samples = 0;
   private voiced = 0;
   private silence = 0;
+  // Signal real speech before the final WAV/transcript is ready. A short noise
+  // below the same 150 ms minimum used for transcription does not claim input.
+  get hasSpeech() { return this.voiced >= 2400; }
   push(pcm: Uint8Array, rms: number): Uint8Array | null {
     const count = pcm.length / 2;
     if (rms >= 0.015) {

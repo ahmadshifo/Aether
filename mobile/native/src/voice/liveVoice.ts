@@ -2,13 +2,14 @@ import { loadRtc } from '../platform/capabilities';
 import { nativeFetch } from '../platform/network';
 import { boundedFetch } from '../platform/config';
 import { memoryAudio } from './localVoice';
-import { encode64, wav16 } from './pcm';
+import { wav16 } from './pcm';
+import { playWav } from './playback';
 import type { Language } from '../shared/types';
 
 export const liveCopy = {
- en: { speaking: 'Caregiver is speaking.', end: 'End live voice', failed: 'Live voice unavailable. Check the connection and install the latest app build.' },
- ar: { speaking: 'مقدّم الرعاية يتحدث الآن.', end: 'إنهاء الصوت المباشر', failed: 'الصوت المباشر غير متاح. تحقق من الاتصال وحدّث التطبيق.' },
- fr: { speaking: 'Votre accompagnant vous parle.', end: 'Terminer la voix en direct', failed: 'Voix en direct indisponible. Vérifiez la connexion et mettez à jour l’application.' },
+ en: { speaking: 'Caregiver is speaking. To ask Aether again, tap End live voice.', active: 'Caregiver call · Assistant paused', end: 'End live voice', failed: 'Live voice unavailable. Check the connection and install the latest app build.' },
+ ar: { speaking: 'مقدّم الرعاية يتحدث الآن. لسؤال إيثر مجدداً، اضغط إنهاء الصوت المباشر.', active: 'مكالمة مقدّم الرعاية · المساعد متوقف مؤقتاً', end: 'إنهاء الصوت المباشر', failed: 'الصوت المباشر غير متاح. تحقق من الاتصال وحدّث التطبيق.' },
+ fr: { speaking: 'Votre accompagnant vous parle. Pour reprendre avec Aether, appuyez sur Terminer la voix en direct.', active: 'Appel de l’accompagnant · Assistant en pause', end: 'Terminer la voix en direct', failed: 'Voix en direct indisponible. Vérifiez la connexion et mettez à jour l’application.' },
 };
 
 export class LiveVoiceReceiver {
@@ -17,6 +18,9 @@ export class LiveVoiceReceiver {
   private pollTimer?: ReturnType<typeof setTimeout>;
   private ping?: ReturnType<typeof setInterval>;
   private deadline?: ReturnType<typeof setTimeout>;
+  private statsTimer?: ReturnType<typeof setInterval>;
+  private closing = false;
+  private ending = Promise.resolve();
   private peer?: InstanceType<ReturnType<typeof loadRtc>['RTCPeerConnection']>;
   private socket?: WebSocket;
   constructor(private origin: string, private sessionId: string, private language: () => Language,
@@ -29,7 +33,7 @@ export class LiveVoiceReceiver {
   start() { void this.poll(); }
   private async poll() {
     try {
-      if (!this.call && !this.stopped) {
+      if (!this.call && !this.stopped && !this.closing) {
         const result = await this.request('/pending?session_id='+encodeURIComponent(this.sessionId),'GET');
         if (result.call && !this.stopped) await this.connect(result.call.call_id);
       }
@@ -39,9 +43,12 @@ export class LiveVoiceReceiver {
   private async connect(id: string) {
     this.call=id;
     const current=() => !this.stopped && this.call===id;
+    this.deadline=setTimeout(() => {if(current()) {this.failed(liveCopy[this.language()].failed);void this.end();}},25000);
     if (!memoryAudio?.routeSpeaker) throw Error('native_required');
     // Pause Aether and announce before accepting any remote media.
-    if (!await this.begin() || !current()) { this.end(); return; }
+    const ready=await this.begin();
+    if (!current()) return;
+    if (!ready) { void this.end(); return; }
     await memoryAudio.routeSpeaker(true);
     if (!current()) { await memoryAudio.routeSpeaker(false); return; }
     const ticket=await this.request('/'+id+'/join');
@@ -54,11 +61,35 @@ export class LiveVoiceReceiver {
     peer.addEventListener('icecandidate',event => { if(event.candidate) send({type:'ice',candidate:event.candidate.toJSON()}); });
     peer.addEventListener('connectionstatechange',() => {
       if (!current()) return;
-      if(peer.connectionState==='connected') clearTimeout(this.deadline);
+      if (__DEV__) console.info('Aether live voice: connection', peer.connectionState);
+      if(peer.connectionState==='connected') {
+        clearTimeout(this.deadline);
+        // WebRTC may reset the speaker route when it starts its audio unit.
+        void memoryAudio!.routeSpeaker!(true).catch(() => { if(current()) {this.failed(liveCopy[this.language()].failed);void this.end();} });
+      }
       if(['failed','disconnected','closed'].includes(peer.connectionState)) { this.failed(liveCopy[this.language()].failed);this.end(); }
     });
+    if (__DEV__) {
+      peer.addEventListener('track',event => {
+        if(current() && event.track?.kind==='audio') console.info('Aether live voice: remote track',
+          {enabled:event.track.enabled,muted:event.track.muted,ready:event.track.readyState});
+      });
+      peer.addEventListener('iceconnectionstatechange',() => { if(current()) console.info('Aether live voice: ICE',peer.iceConnectionState); });
+      this.statsTimer=setInterval(() => {
+        if (!current()) return;
+        void peer.getStats().then(stats => {
+          if (!current()) return;
+          stats.forEach((report: Record<string, unknown>) => {
+            if(report.type==='inbound-rtp' && (report.kind==='audio'||report.mediaType==='audio'))
+              console.info('Aether live voice: received audio',{packets:report.packetsReceived,bytes:report.bytesReceived,
+                level:report.audioLevel,energy:report.totalAudioEnergy,samples:report.totalSamplesReceived,
+                emitted:report.jitterBufferEmittedCount});
+          });
+        }).catch(() => {});
+      },5000);
+    }
     let lastPong=Date.now();
-    socket.onopen=() => {send(ticket);this.ping=setInterval(() => {if(Date.now()-lastPong>25000) this.end();else send({type:'ping'});},10000);};
+    socket.onopen=() => {if(!current()) return;send(ticket);this.ping=setInterval(() => {if(Date.now()-lastPong>25000) this.end();else send({type:'ping'});},10000);};
     socket.onmessage=async event => {
       try {
         if (!current()) return;
@@ -72,18 +103,24 @@ export class LiveVoiceReceiver {
           await peer.setLocalDescription(answer);send({type:'answer',sdp:answer.sdp});
         }
         if(message.type==='ice') {if(peer.remoteDescription) await peer.addIceCandidate(new rtc.RTCIceCandidate(message.candidate));else candidates.push(message.candidate);}
-      } catch { if(current()) {this.failed(liveCopy[this.language()].failed);this.end();} }
+      } catch { if(current()) {if(__DEV__) console.warn('Aether live voice: signaling failed');this.failed(liveCopy[this.language()].failed);this.end();} }
     };
     socket.onclose=() => {if(current()) this.end();};
     socket.onerror=() => {if(current()) {this.failed(liveCopy[this.language()].failed);this.end();}};
-    this.deadline=setTimeout(() => {if(current()) {this.failed(liveCopy[this.language()].failed);this.end();}},25000);
   }
   end = () => {
     const id=this.call;this.call=undefined;
-    clearInterval(this.ping);clearTimeout(this.deadline);
+    clearInterval(this.ping);clearTimeout(this.deadline);clearInterval(this.statsTimer);
     this.socket?.close();this.socket=undefined;this.peer?.close();this.peer=undefined;
-    void memoryAudio?.routeSpeaker?.(false).catch(() => {});
-    if(id) {void this.request('/'+id+'/end').catch(() => {});this.ended();}
+    if(!id) return this.ending;
+    this.closing=true;
+    void this.request('/'+id+'/end').catch(() => {});
+    this.ending=(async () => {
+      try { await memoryAudio?.routeSpeaker?.(false); }
+      catch { /* Recognition can still recover its own audio session. */ }
+      finally { this.closing=false;this.ended(); }
+    })();
+    return this.ending;
   };
   stop() {this.stopped=true;clearTimeout(this.pollTimer);this.end();}
 }
@@ -92,5 +129,5 @@ export async function liveChime() {
   if(!memoryAudio) return;
   const data=new Uint8Array(6400), view=new DataView(data.buffer);
   for(let i=0;i<3200;i++) view.setInt16(i*2,Math.sin(2*Math.PI*880*i/16000)*6000*Math.sin(Math.PI*i/3200),true);
-  await memoryAudio.play(encode64(wav16([data])),1,'live-chime');
+  await playWav(memoryAudio,wav16([data]),1,'live-chime');
 }

@@ -26,8 +26,9 @@ The earlier synthetic voice tests did not establish physical iPhone acceptance.
   and decoded PCM stay in RAM. This replaces AVAudioPlayer outside the echo path.
 - Mobile: barge-in failure never starts system dictation over active speech.
   Old capture cleanup is idempotent; retired listeners cannot stop later answers.
-  Partial stop words and unrelated declarative transcripts cannot interrupt an
-  answer. Final Stop/SOS/commands and recognizable questions still can.
+  Spoken Stop phrases and unrelated declarative transcripts cannot interrupt an
+  answer. SOS, relevant commands and recognizable questions still can. Cancelling
+  an active SOS countdown and the on-screen stop controls remain available.
 - Mobile: allow 1.1 seconds of silence inside a question instead of 0.65 seconds.
   The 15-second capture cap and EN/AR/FR automatic recognition remain.
 - AI backend/mobile: a real French vision request timed out at the old 13-second
@@ -114,18 +115,100 @@ completed. This establishes resumed native capture and full-duration playback
 callbacks after the previously observed hardware stops. The user has not yet
 confirmed audible completeness or accepted all EN/AR/FR and changed-scene tests.
 
+On the next service restart, the user reported silence immediately on Start,
+before a dashboard call. The voice service was healthy and TTS returned HTTP 200,
+but iPhone logs showed its audio graph stopping after a hardware configuration
+change and playback remaining pending until the app was closed. A full relaunch
+restored the greeting and microphone PCM. The user then confirmed that a question
+was recognized and its full answer was spoken. The event that left that earlier
+audio session stuck has not been isolated.
+
+Playback now has a JavaScript deadline derived from WAV duration and selected
+speed, with eight seconds for startup/recovery. A missing native completion stops
+playback and lets the existing, visible device-voice fallback run instead of
+holding the greeting indefinitely. Cancellation also settles without depending on
+the native completion callback. The same guard bounds the caregiver call chime.
+Tests cover stuck native promises, cancellation, full slower answers, metadata
+chunks, and greeting fallback. All 51 targeted voice/session/UI checks, typecheck,
+and lint passed. This guard needs no native rebuild; physical automatic fallback
+and dashboard-call acceptance still need verification.
+
+The user subsequently reproduced the warning by pressing Start talking on the
+dashboard. The call path restarted assistant recognition just before starting
+WebRTC receive audio; the phone then entered system-recognition fallback. The
+handover now awaits speech shutdown, announces the call, and leaves assistant
+recognition paused while WebRTC owns audio. The camera and battery reporting stay
+active. EN/AR/FR show a caregiver-call status and End live voice, without a Resume
+button that could start a competing microphone. Spoken assistant commands are not
+available during the call; end it with that button or Stop talking on the web.
+Recognition resumes after the receiver closes its peer and clears speaker routing.
+The receiver also bounds announcement/connection startup and reports development
+ICE state and audio packet counts without recording audio. All 56 targeted UI/
+voice tests and 21 controller tests, typecheck and lint passed. The next physical
+web-to-phone call test is pending; this is not yet a verified live-call fix.
+
+On a fresh launch with the handover change, native ICE and peer connection states
+reached connected. The enabled, unmuted remote audio track received increasing
+packet counts, decoded samples and nonzero audio energy. The user then confirmed
+hearing the laptop's spoken words from the iPhone. They reported noise when the
+devices were close together, consistent with acoustic feedback through the laptop
+microphone and phone speaker; separation or phone headphones are advised for a
+same-room test. Assistant recognition after ending this call is being checked
+separately. No dashboard source changes or new native build were required.
+
+## Nearby warnings and whole-app freeze follow-up
+
+The user reports that enabling the under-two-metre warning stops STT/TTS, while
+whole-app freezes also occur with that option disabled. These are separate
+acceptance checks; disabling proximity speech is not a fix for the freeze.
+
+Local PCM recognition previously reported only a final transcript. While the user
+was speaking, the controller still considered itself idle/listening and could
+cancel that recording to say a nearby warning. PCM now emits speech activity after
+150 ms of voiced audio, before the final WAV or HTTP transcription. Device
+recognition forwards its corresponding event too. A nearby obstacle can vibrate
+during dictation but waits to speak. Brief automatic proximity speech does not
+open a competing recognizer, and recognition resumes if the warning fails as well
+as when it succeeds. Manual pause/stop and late callback guards still apply.
+
+iPhone logs also flagged audio activation on the UI thread. Native audio session,
+engine, recovery and playback operations now share a dedicated serial queue. Audio
+notifications immediately enqueue work rather than synchronously changing the
+engine inside Apple's callback; the progress timer uses that same queue. Apple
+[documents that synchronous engine teardown in the configuration notification
+can deadlock](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/avaudioengineconfigurationchange).
+An explicit successful audio activation clears an old interruption latch. These
+native changes require a rebuilt IPA and are not yet verified on the phone.
+
+The user also requested removing spoken Stop interruption. Stop aliases are
+ignored during ordinary playback, including their generic-cancel path. On-screen
+Stop controls and cancellation of an active SOS countdown remain available.
+
+The focused local run passed 36 depth/PCM tests and 56 voice/session/UI tests,
+plus TypeScript and lint. Tests reproduce early speech activity with no transcript,
+warning playback failure, no concurrent warning dictation, stale events, and manual
+pause during a pending warning. The complete local regression passed 175 logic
+tests and 108 UI tests (14 suites). Native compilation and phone acceptance are
+still pending.
+
 ## Phone acceptance after installing the updated binary
 
 1. Start a session and ask three different questions, moving the camera to a
    clearly different object before each. Confirm each written/spoken answer is
    about the current view; check its History evidence image too.
 2. Keep silent through a full answer in English, Arabic and French. Confirm its
-   last sentence is heard. Then deliberately say Stop during an answer.
+   last sentence is heard. Saying Stop must not interrupt it; the Stop button must.
 3. Ask Arabic with English selected, then French with Arabic selected. The spoken
    question should be recognized; the selected interface controls answer language.
 4. Exercise camera off/on, Stop session, background/reopen, SOS cancellation and
    caregiver voice. Only intentional interruptions should cancel speech.
 5. Check MediaMTX logs for negotiated VP8 and absence of H.264 NALU errors. Check
    that image capture times advance without repeated RTSP reconnects.
+6. With nearby warnings on, test a stationary obstacle under two metres from a
+   safe stationary position. Hear one warning, then ask a question. Also begin a
+   question before the obstacle becomes near: it must not discard the question.
+7. Repeat session start/stop and caregiver call/end with nearby warnings both on
+   and off. Confirm the whole interface responds, the preview updates, and normal
+   recognition returns after ending the call. These physical checks are pending.
 
 No database reset, user-history deletion or merge to main is part of this change.

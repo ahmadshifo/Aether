@@ -149,19 +149,13 @@ export function detectCommand(text: string): Command | null {
   return null;
 }
 
-// "Stop" while the phone is talking. Only a short stop phrase on its own counts, so the phone hearing its own
-// voice read an answer never stops it.
+// Recognize former spoken Stop phrases so playback can ignore them. Explicit
+// commands such as "stop the camera" are handled separately.
 const STOP = /^(?:ok(?:ay)? |aether |hey aether )?(?:stop(?: it| talking| please| now)?|be quiet|quiet|enough|shut up|silence|that's enough|thank you stop|وقف|اوقف|أوقف|توقف|اسكت|خلص|بس|كفى|بيكفي|arr[êe]te(?: toi)?|stop|tais toi|silence|ça suffit|ca suffit)(?: please| s'il te pla[iî]t| من فضلك)?$/;
 
-/**
- * True when what was heard while the phone was talking is the user saying stop. `speaking` is the text being
- * read: a stop word that is part of it ("Stop sign ahead") is the phone hearing itself, not the user.
- */
-export function heardStop(heard: string, speaking: string): boolean {
+export function isStopPhrase(heard: string): boolean {
   const sentence = normalize(heard);
-  if (!sentence || sentence.split(' ').length > 4 || !STOP.test(sentence)) return false;
-  const reading = ` ${normalize(speaking)} `;
-  return !sentence.split(' ').some(word => word.length > 1 && reading.includes(` ${word} `));
+  return !!sentence && sentence.split(' ').length <= 4 && STOP.test(sentence);
 }
 
 /**

@@ -5,9 +5,11 @@ jest.mock('../src/platform/permissions', () => ({ duringPermission: (fn: () => u
 import { LocalVoice } from '../src/voice/localVoice';
 import { recognize } from '../src/voice/recognition';
 import { nativeFetch } from '../src/platform/network';
-import { encode64 } from '../src/voice/pcm';
+import { encode64, wav16 } from '../src/voice/pcm';
+import { SpeechOwner } from '../src/voice/speech';
+import * as Speech from 'expo-speech';
 
-const events = () => ({ start: jest.fn(), end: jest.fn(), error: jest.fn(), result: jest.fn() });
+const events = () => ({ start: jest.fn(), speechStart: jest.fn(), end: jest.fn(), error: jest.fn(), result: jest.fn() });
 beforeEach(() => { jest.clearAllMocks(); });
 
 test('old builds clearly fall back to device recognition', async () => {
@@ -37,16 +39,37 @@ test('local WAV is played from memory and abort stops playback', async () => {
   const audio: any = { addListener: jest.fn((name, fn) => { start = fn; return { remove: jest.fn() }; }),
     stopPlayback: jest.fn(async () => { finish('cancelled'); }),
     play: jest.fn((wav, rate, id) => new Promise(resolve => { finish = resolve; start({ playback_id: id }); })) };
-  (nativeFetch as jest.Mock).mockResolvedValue(new Response(new Uint8Array([82, 73, 70, 70]), { headers: { 'content-type': 'audio/wav' } }));
+  const wav = wav16([new Uint8Array(3200)]);
+  (nativeFetch as jest.Mock).mockResolvedValue(new Response(wav, { headers: { 'content-type': 'audio/wav' } }));
   const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio);
   const signal = new AbortController(), started = jest.fn();
   const pending = voice.speak('hello', 'en', .8, started, signal.signal);
   for (let i = 0; i < 20; i++) await Promise.resolve();
-  expect(audio.play).toHaveBeenCalledWith('UklGRg==', .8, expect.any(String));
+  expect(audio.play).toHaveBeenCalledWith(encode64(wav), .8, expect.any(String));
   expect(started).toHaveBeenCalledTimes(1);
   signal.abort();
   expect(await pending).toBe('cancelled');
   expect(audio.stopPlayback).toHaveBeenCalled();
+});
+
+test('a stalled greeting falls back to device speech and releases the session to listen', async () => {
+  jest.useFakeTimers();
+  try {
+    const audio: any = { addListener: () => ({ remove: jest.fn() }),
+      play: jest.fn(() => new Promise(() => {})), stopPlayback: jest.fn(async () => {}) };
+    (nativeFetch as jest.Mock).mockResolvedValue(new Response(wav16([new Uint8Array(96000)]),
+      { headers: { 'content-type': 'audio/wav' } }));
+    const notice = jest.fn(), local = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
+    const owner = new SpeechOwner(local); owner.rate = 1;
+    const result = owner.speak('Session opened.', 'en', jest.fn());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(11000);
+    expect(await result).toBe('done');
+    expect(notice).toHaveBeenCalledWith('en');
+    expect(Speech.speak).toHaveBeenCalledWith('Session opened.', expect.objectContaining({ language: 'en-US' }));
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
 });
 
 const utterances = { en: 'Where is the door?', ar: 'أين الباب؟', fr: 'Où est la porte ?' };
@@ -69,7 +92,13 @@ test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale ca
   const pcm = encode64(new Uint8Array(3200));
   for (let i = 0; i < 160; i++) emit({ pcm, rms: .1, capture_id: 'old' });
   expect(nativeFetch).toHaveBeenCalledTimes(1);
+  expect(heard.speechStart).not.toHaveBeenCalled();
   for (let i = 0; i < 4; i++) emit({ pcm, rms: .1, capture_id: captureId });
+  // Claim the question while the person is speaking, before silence/STT. This
+  // prevents an automatic depth warning from discarding the active recording.
+  expect(heard.speechStart).toHaveBeenCalledTimes(1);
+  expect(heard.result).not.toHaveBeenCalled();
+  expect(nativeFetch).toHaveBeenCalledTimes(1);
   for (let i = 0; i < 11; i++) emit({ pcm, rms: 0, capture_id: captureId });
   for (let i = 0; i < 40; i++) await Promise.resolve();
   expect(nativeFetch).toHaveBeenCalledTimes(2);
@@ -78,6 +107,7 @@ test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale ca
   expect(options.headers['Content-Type']).toBe('audio/wav');
   expect(options.body).toBeInstanceOf(ArrayBuffer);
   expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true);
+  expect(heard.speechStart).toHaveBeenCalledTimes(1);
   expect(heard.end).toHaveBeenCalledTimes(1);
   expect(listeners.size).toBe(0);
   await stop();
