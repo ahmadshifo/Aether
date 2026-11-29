@@ -66,11 +66,17 @@ export class LocalVoice {
       if (signal.aborted) return 'cancelled';
       if (wav.length > 16 * 1024 * 1024 || !response.headers.get('content-type')?.includes('audio/wav')) throw Error('invalid_audio');
       const playbackId = `${Date.now()}-${Math.random()}`;
-      subscription = this.audio.addListener('playbackStarted', event => { if (event.playback_id === playbackId && !signal.aborted) onStart(); });
+      if (__DEV__) console.info('Aether voice: WAV ready', { bytes: wav.length, rate });
+      subscription = this.audio.addListener('playbackStarted', event => { if (event.playback_id === playbackId && !signal.aborted) {
+        if (__DEV__) console.info('Aether voice: native playback started');
+        onStart();
+      } });
       const result = await this.audio.play(encode64(wav), rate, playbackId);
+      if (__DEV__) console.info('Aether voice: native playback completed', result);
       if (!signal.aborted) this.restored();
       return signal.aborted ? 'cancelled' : result;
-    } catch {
+    } catch (error) {
+      if (__DEV__) console.warn('Aether voice: playback failed', error instanceof Error ? error.message : 'native error');
       if (signal.aborted) return 'cancelled';
       this.fallback(language); return null;
     } finally {
@@ -102,10 +108,12 @@ export class LocalVoice {
     const pending = new AbortController();
     let stopped = false, processing = false, fallbackStop: (() => Promise<void>) | undefined;
     let idle: ReturnType<typeof setTimeout> | undefined;
+    let diagnostic: ReturnType<typeof setTimeout> | undefined;
+    let chunks = 0, peak = 0;
     const subscriptions: Subscription[] = [];
     let releasing: Promise<void> | undefined;
     const release = () => releasing ??= (async () => {
-      clearTimeout(idle); subscriptions.splice(0).forEach(item => item.remove()); buffer.clear();
+      clearTimeout(idle); clearTimeout(diagnostic); subscriptions.splice(0).forEach(item => item.remove()); buffer.clear();
       await audio.stopCapture().catch(() => {});
     })();
     let stopPromise: Promise<void> | undefined;
@@ -127,6 +135,7 @@ export class LocalVoice {
     subscriptions.push(audio.addListener('captureError', event => { if (event.capture_id === captureId && !processing) void fail(); }));
     subscriptions.push(audio.addListener('audio', event => {
       if (event.capture_id !== captureId || stopped || processing || signal.aborted) return;
+      chunks++; peak = Math.max(peak, event.rms);
       let wav: Uint8Array | null;
       try { wav = buffer.push(decode64(event.pcm), event.rms); } catch { void fail(); return; }
       if (!wav) return;
@@ -147,6 +156,13 @@ export class LocalVoice {
     try {
       await audio.startCapture(captureId);
       if (stopped || signal.aborted) { await audio.stopCapture(); return stop; }
+      if (__DEV__) console.info('Aether voice: capture started', { duringPlayback: !!options.duringPlayback });
+      diagnostic = setTimeout(() => {
+        if (__DEV__) console.info('Aether voice: capture levels', { chunks, peak });
+        // A stopped native engine can accept startCapture but deliver no PCM.
+        // Silence still produces chunks, so only missing callbacks trigger this.
+        if (!chunks && !processing && !stopped) void fail();
+      }, 5000);
       events.start();
       idle = setTimeout(() => { if (!processing && !stopped) { void release().then(() => { if (!stopped) events.end(); }); } }, 18000);
     } catch { await fail(); }

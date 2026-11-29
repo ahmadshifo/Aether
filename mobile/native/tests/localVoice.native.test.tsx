@@ -110,3 +110,28 @@ test('stopping while the WAV body arrives prevents delayed playback', async () =
   expect(await playing).toBe('cancelled');
   expect(audio.play).not.toHaveBeenCalled();
 });
+
+test.each([false, true])('capture with no PCM cannot silently hang (duringPlayback=%s)', async duringPlayback => {
+  jest.useFakeTimers();
+  try {
+    const audio: any = { prepare: jest.fn(async () => true), startCapture: jest.fn(async () => {}),
+      stopCapture: jest.fn(async () => {}), addListener: () => ({ remove: jest.fn() }) };
+    (nativeFetch as jest.Mock).mockResolvedValue(new Response('{}'));
+    const notice = jest.fn(), heard = events();
+    const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
+    const stop = await voice.recognize('en', heard, new AbortController().signal, { duringPlayback });
+    await jest.advanceTimersByTimeAsync(4999);
+    expect(recognize).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(audio.stopCapture).toHaveBeenCalledTimes(1);
+    if (duringPlayback) {
+      expect(heard.error).toHaveBeenCalledWith('audio-capture');
+      expect(recognize).not.toHaveBeenCalled();
+    } else {
+      expect(notice).toHaveBeenCalledWith('en');
+      expect(recognize).toHaveBeenCalledTimes(1);
+    }
+    await stop();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally { jest.useRealTimers(); }
+});

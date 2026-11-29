@@ -55,7 +55,25 @@ import AVFoundation
       precondition(energy > 100, "Graph must render audible PCM at every input rate")
       player.stop()
     }
-    engine.stop()
+    // Interrupt a real graph mid-buffer and resume its unplayed tail. This
+    // exercises the same PCM slicing used after an iOS hardware reconfiguration.
+    let full = try VoicePlayback.buffer(VoiceWav(wav(Array(repeating: 12000, count: 48000 * 2), rate: 48000)))
+    player.scheduleBuffer(full); player.play()
+    for _ in 0..<12 { _ = try engine.renderOffline(1024, to: render) }
+    engine.stop(); player.stop()
+    let tail = try VoicePlayback.remaining(full, from: 12000)
+    precondition(tail.frameLength == full.frameLength - 12000)
+    precondition(tail.floatChannelData![0][Int(tail.frameLength) - 1] == full.floatChannelData![0][Int(full.frameLength) - 1])
+    try engine.start(); player.scheduleBuffer(tail); player.play()
+    var resumedEnergy: Float = 0
+    for _ in 0..<100 {
+      if try engine.renderOffline(1024, to: render) == .success {
+        for i in 0..<Int(render.frameLength) { resumedEnergy += abs(render.floatChannelData![0][i]) }
+      }
+    }
+    precondition(resumedEnergy > 10000, "Hardware restart must preserve the remaining speech")
+    player.stop(); engine.stop()
+    print("Voice recovery checks passed: stopped graph restarts and renders the remaining audio")
     print("Voice graph checks passed: running TimePitch graph, 16/24/44.1/48 kHz WAVs, duration and rendered energy")
     print("Voice WAV checks passed: PCM, stereo, metadata, 20s playback buffer, truncated/unsupported data")
   }

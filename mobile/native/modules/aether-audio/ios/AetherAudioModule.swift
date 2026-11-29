@@ -11,6 +11,15 @@ public class AetherAudioModule: Module {
   private var playbackId: String?
   private var playbackPromise: Promise?
   private var interruptionObserver: NSObjectProtocol?
+  private var configurationObserver: NSObjectProtocol?
+  private var recovery: DispatchWorkItem?
+  private var recoveryCount = 0
+  private var recoveryWindow = Date.distantPast
+  private var playbackBuffer: AVAudioPCMBuffer?
+  private var playbackCursor: AVAudioFrameCount = 0
+  private var scheduleOffset: AVAudioFrameCount = 0
+  private var scheduleId = UUID()
+  private var progressTimer: Timer?
   private var interrupted = false
   private let captureLock = NSLock()
   private var captureId: String?
@@ -23,6 +32,13 @@ public class AetherAudioModule: Module {
       self.interruptionObserver = NotificationCenter.default.addObserver(
         forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
       ) { [weak self] notification in self?.interruption(notification) }
+      self.configurationObserver = NotificationCenter.default.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
+      ) { [weak self] notification in
+        guard let self = self, let changed = notification.object as? AVAudioEngine,
+              changed === self.engine else { return }
+        self.recoverConfiguration()
+      }
     }
     AsyncFunction("routeSpeaker") { (enabled: Bool) in
       let session = AVAudioSession.sharedInstance()
@@ -57,20 +73,11 @@ public class AetherAudioModule: Module {
         let wav = try VoiceWav(data)
         let buffer = try VoicePlayback.buffer(wav)
         try self.ensureEngine()
-        guard let player = self.player, let speed = self.speed else { throw VoiceWav.Invalid.wav }
+        guard let speed = self.speed else { throw VoiceWav.Invalid.wav }
         speed.rate = Float(max(0.5, min(1.55, rate)))
         self.playbackId = playbackId; self.playbackPromise = promise
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-          DispatchQueue.main.async {
-            guard let self = self, self.playbackId == playbackId else { return }
-            let pending = self.playbackPromise
-            self.playbackPromise = nil; self.playbackId = nil
-            self.player?.stop()
-            self.releaseIdleEngine()
-            pending?.resolve("done")
-          }
-        }
-        player.play()
+        self.playbackBuffer = buffer; self.playbackCursor = 0
+        try self.schedulePlayback()
         self.sendEvent("playbackStarted", ["playback_id": playbackId])
       } catch {
         self.playbackPromise = nil
@@ -83,7 +90,9 @@ public class AetherAudioModule: Module {
     OnDestroy {
       self.stopCapture(); self.stopPlayback(); self.releaseSpeaker()
       if let observer = self.interruptionObserver { NotificationCenter.default.removeObserver(observer) }
+      if let observer = self.configurationObserver { NotificationCenter.default.removeObserver(observer) }
       self.interruptionObserver = nil
+      self.configurationObserver = nil
     }
   }
 
@@ -110,6 +119,23 @@ public class AetherAudioModule: Module {
       if #available(iOS 17.0, *) {
         input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
       }
+      try installCaptureTap(next, id: id)
+    }
+    VoicePlayback.connect(next, output, speed)
+    engine = next; player = output; self.speed = speed; duplex = canCapture
+    try next.start()
+    progressTimer?.invalidate()
+    progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+      guard let self = self, !self.interrupted, self.recovery == nil else { return }
+      if self.engine?.isRunning != true { self.recoverConfiguration(); return }
+      if let time = self.player?.lastRenderTime, let played = self.player?.playerTime(forNodeTime: time), played.sampleTime > 0 {
+        self.playbackCursor = min(self.playbackBuffer?.frameLength ?? 0,
+          self.scheduleOffset + AVAudioFrameCount(min(played.sampleTime, Int64(UInt32.max - self.scheduleOffset))))
+      }
+    }
+  }
+  private func installCaptureTap(_ engine: AVAudioEngine, id: UUID) throws {
+      let input = engine.inputNode
       let source = input.outputFormat(forBus: 0)
       guard source.sampleRate > 0,
             let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
@@ -138,10 +164,64 @@ public class AetherAudioModule: Module {
         let data = Data(bytes: samples, count: count * 2)
         self.sendEvent("audio", ["capture_id": captureId, "pcm": data.base64EncodedString(), "rms": sqrt(sum / Double(count)), "samples": count])
       }
+  }
+  private func schedulePlayback() throws {
+    guard let buffer = playbackBuffer, let player = player, let playbackId = playbackId else { return }
+    let id = UUID(); scheduleId = id; scheduleOffset = playbackCursor
+    let remaining = try VoicePlayback.remaining(buffer, from: playbackCursor)
+    player.scheduleBuffer(remaining, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self = self, self.playbackId == playbackId, self.scheduleId == id else { return }
+        // iOS also invokes completion when a configuration change stops the
+        // graph. That must resume audio, never advance the session as "done".
+        guard self.engine?.isRunning == true, self.recovery == nil, !self.interrupted else {
+          self.recoverConfiguration(); return
+        }
+        let pending = self.playbackPromise
+        self.playbackPromise = nil; self.playbackId = nil; self.playbackBuffer = nil
+        self.player?.stop(); self.releaseIdleEngine(); pending?.resolve("done")
+      }
     }
-    VoicePlayback.connect(next, output, speed)
-    engine = next; player = output; self.speed = speed; duplex = canCapture
-    try next.start()
+    player.play()
+  }
+  private func recoverConfiguration() {
+    guard let engine = engine, !interrupted, recovery == nil else { return }
+    captureLock.lock(); let capturing = captureId != nil; captureLock.unlock()
+    guard capturing || playbackId != nil else { releaseIdleEngine(); return }
+    if Date().timeIntervalSince(recoveryWindow) > 10 { recoveryWindow = Date(); recoveryCount = 0 }
+    recoveryCount += 1
+    if recoveryCount > 4 { failAudio(); return }
+    NSLog("Aether audio: recovering hardware configuration (%d)", recoveryCount)
+    scheduleId = UUID()
+    // Keep a short overlap after an unexpected hardware stop so no word is lost.
+    if let buffer = playbackBuffer {
+      playbackCursor = min(playbackCursor, buffer.frameLength)
+      playbackCursor = playbackCursor > 12000 ? playbackCursor - 12000 : 0
+    }
+    player?.stop()
+    let work = DispatchWorkItem { [weak self, weak engine] in
+      guard let self = self, let engine = engine, self.engine === engine else { return }
+      self.recovery = nil
+      do {
+        engine.stop()
+        if self.duplex {
+          engine.inputNode.removeTap(onBus: 0)
+          try self.installCaptureTap(engine, id: UUID())
+        }
+        try AVAudioSession.sharedInstance().setActive(true)
+        try engine.start()
+        try self.schedulePlayback()
+      } catch { self.failAudio() }
+    }
+    recovery = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+  }
+  private func failAudio() {
+    let pending = playbackPromise; playbackPromise = nil
+    captureLock.lock(); let failedCapture = captureId; captureId = nil; captureLock.unlock()
+    stopPlayback(); releaseIdleEngine()
+    pending?.reject("audio_playback", "The audio device could not recover.")
+    if let id = failedCapture { sendEvent("captureError", ["capture_id": id]) }
   }
   private func releaseIdleEngine() {
     captureLock.lock()
@@ -149,6 +229,8 @@ public class AetherAudioModule: Module {
     if idle { engineId = nil }
     captureLock.unlock()
     if idle {
+      recovery?.cancel(); recovery = nil
+      progressTimer?.invalidate(); progressTimer = nil
       if let engine = engine {
         if duplex { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
@@ -160,21 +242,15 @@ public class AetherAudioModule: Module {
     guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
           let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
     if kind == .began {
-      interrupted = playbackId != nil
+      interrupted = true
       player?.pause()
     } else if interrupted {
       interrupted = false
       let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
       guard AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) else {
-        stopPlayback(); return
+        failAudio(); return
       }
-      do {
-        try ensureEngine()
-        player?.play()
-      } catch {
-        let pending = playbackPromise; playbackPromise = nil
-        stopPlayback(); pending?.reject("audio_playback", "Playback could not resume.")
-      }
+      recoverConfiguration()
     }
   }
   private func releaseSpeaker() {
@@ -182,7 +258,7 @@ public class AetherAudioModule: Module {
   }
   private func stopPlayback() {
     // stop() also triggers the node's completion; invalidate ownership first.
-    playbackId = nil; interrupted = false
+    playbackId = nil; playbackBuffer = nil; playbackCursor = 0; scheduleId = UUID()
     let pending = playbackPromise; playbackPromise = nil
     player?.stop()
     releaseIdleEngine()

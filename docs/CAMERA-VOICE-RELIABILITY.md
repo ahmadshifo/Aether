@@ -84,8 +84,21 @@ All 169 logic tests, 95 UI tests, typecheck/lint, platform exports, and the nati
 WAV/graph rendering checks passed. The downloaded IPA's SHA-256 matched its build
 manifest. Sideloadly selected that build-18 file, progressed from obtaining the
 team ID to Done / 100%, and installed it on the connected iPhone. Physical
-Start/greeting and full-answer acceptance are pending the user's check; build 16
-must not be treated as a working release.
+Start/greeting acceptance failed: the app stayed open but the user heard no speech
+and recognition did not respond. Build 18 is not an accepted working release.
+
+Direct, Aether-filtered iPhone logs subsequently showed
+`iounit configuration changed > stopping the engine`. A playback completion arrived
+about 0.4 seconds after starting longer audio: engine shutdown was being mistaken
+for natural completion. Capture also remained stopped after the configuration
+change. The follow-up observes that notification, invalidates old completion
+callbacks, restarts capture with the new hardware format, and reschedules the
+remaining PCM with a short overlap. Recovery is bounded; failures reject playback
+or signal capture failure so device fallback can take over. A five-second missing
+PCM watchdog prevents a successful startCapture call from leaving silent listening
+forever. Real silence still produces PCM callbacks and does not trigger fallback.
+The native rendering check also stops/restarts its graph mid-buffer and validates
+the remaining audio. Physical acceptance of this follow-up is pending.
 
 ## Phone acceptance after installing the updated binary
 

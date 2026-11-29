@@ -33,4 +33,13 @@ enum VoicePlayback {
     guard error == nil, status != .error, output.frameLength > 0 else { throw VoiceWav.Invalid.wav }
     return output
   }
+
+  static func remaining(_ buffer: AVAudioPCMBuffer, from offset: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+    guard offset < buffer.frameLength,
+          let result = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength - offset),
+          let source = buffer.floatChannelData?[0], let target = result.floatChannelData?[0] else { throw VoiceWav.Invalid.wav }
+    result.frameLength = result.frameCapacity
+    target.update(from: source.advanced(by: Int(offset)), count: Int(result.frameLength))
+    return result
+  }
 }
