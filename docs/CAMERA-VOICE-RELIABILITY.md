@@ -36,11 +36,10 @@ The earlier synthetic voice tests did not establish physical iPhone acceptance.
 
 ## Validation
 
-TypeScript and lint pass. Native UI: 95 passed. Native logic: 167 passed before
-two additional interruption regressions; the focused regression run passes 31
-tests including those additions. Backend: 76 tests, 2 skipped. Multimedia:
-879 passed, 79 opt-in tests skipped. Live stream and iPhone build checks are
-recorded below when complete. These counts are automated checks, not physical
+TypeScript and lint pass. Native UI: 95 passed. Native logic: 169 passed in the
+iPhone workflow. Backend: 76 tests, 2 skipped. Multimedia: 879 passed, 79 opt-in
+tests skipped in the broad offline run. Separate real stream checks passed below.
+These counts are automated checks, not physical
 microphone, acoustic echo cancellation or camera acceptance.
 
 Real MediaMTX/FFmpeg checks passed for H.264 decoding, bounded analysis queues,
@@ -49,6 +48,20 @@ fresh images with one decoder connection. The real Gemini client correctly
 answered synthetic red/green/blue images in English, Arabic and French. The
 initial French request timed out; the follow-up completed in 1.25 seconds.
 This small check confirms the configured provider works, not scene accuracy.
+Two real-MySQL live tests also passed: JPEG persistence, search/HTTP retrieval,
+session isolation, and fresh frames after a publisher reconnect. Their fixtures
+create and remove only synthetic test accounts/sessions/frames.
+
+iPhone build 16 succeeded from native commit `2465d25`:
+https://github.com/ahmadshifo/Aether/actions/runs/46257365724
+The Swift WAV checks cover sample conversion, stereo downmix, metadata chunks,
+the full length of a 20-second buffer, and truncated/unsupported data. The later
+commit `61464be` updates the vision timeout and Metro-served JavaScript, with no
+additional native module changes.
+
+The IPA checksum was verified and build 16 installed through Sideloadly on the
+connected iPhone; the installer showed Done / 100% and the user confirmed the
+installation. Physical answer/playback acceptance is still in progress.
 
 ## Phone acceptance after installing the updated binary
 
