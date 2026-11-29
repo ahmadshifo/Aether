@@ -102,17 +102,17 @@ export class LocalVoice {
       this.fallback(language); return device();
     }
     if (signal.aborted) return async () => {};
+    // Keep healthy capture open through silence; the buffer bounds retained audio.
     const audio = this.audio, buffer = new UtteranceBuffer();
     const captureId = `${Date.now()}-${Math.random()}`;
     const pending = new AbortController();
     let stopped = false, processing = false, speechStarted = false, fallbackStop: (() => Promise<void>) | undefined;
-    let idle: ReturnType<typeof setTimeout> | undefined;
     let diagnostic: ReturnType<typeof setTimeout> | undefined;
     let chunks = 0, peak = 0;
     const subscriptions: Subscription[] = [];
     let releasing: Promise<void> | undefined;
     const release = () => releasing ??= (async () => {
-      clearTimeout(idle); clearTimeout(diagnostic); subscriptions.splice(0).forEach(item => item.remove()); buffer.clear();
+      clearTimeout(diagnostic); subscriptions.splice(0).forEach(item => item.remove()); buffer.clear();
       await audio.stopCapture().catch(() => {});
     })();
     let stopPromise: Promise<void> | undefined;
@@ -167,7 +167,6 @@ export class LocalVoice {
         if (!chunks && !processing && !stopped) void fail();
       }, 5000);
       events.start();
-      idle = setTimeout(() => { if (!processing && !stopped) { void release().then(() => { if (!stopped) events.end(); }); } }, 18000);
     } catch { await fail(); }
     return stop;
   };
