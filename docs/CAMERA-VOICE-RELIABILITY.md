@@ -248,6 +248,22 @@ now awaits the actual mocked playback-start event instead of assuming a fixed
 number of promise turns; cancellation assertions are preserved. Native compilation
 and the new notification lifetime regression are checked on the Mac builder.
 
+[iPhone build 22](https://github.com/ahmadshifo/Aether/actions/runs/46393799296)
+succeeded for commit `f1fad9e`, including all three Mahdi commits above. Build 21
+had stopped at a strict Swift warning in the new test's weak-reference declaration;
+the retry changes that assertion without weakening the compiler checks. Build 22
+passed 186 logic tests, 111 UI tests, TypeScript, lint and both bundle exports.
+Its native checks passed notification payload lifetime, queue isolation, engine
+filtering, cancellation and 200 retired observers, plus the existing WAV,
+playback-graph, recovery and depth checks. The arm64 Xcode build succeeded.
+This establishes build and regression-test success, not physical-device stability;
+installation and the phone acceptance checks below remain pending.
+
+The updated local Docker voice image is running. Synthetic English, Arabic and
+French TTS requests each returned valid WAV audio, and the voice health endpoint
+reports ready. These server checks do not establish iPhone microphone or speaker
+behavior.
+
 ## Phone acceptance after installing the updated binary
 
 1. Start a session and ask three different questions, moving the camera to a
