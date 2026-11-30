@@ -9,7 +9,10 @@ import { batteryAnswer, connectionAnswer, dateAnswer, placeAnswer, timeAnswer, t
 import { ContactLookupError } from '../platform/contactErrors.ts';
 import { contactCopy } from '../i18n/contactCopy.ts';
 import { depthCopy } from '../i18n/depthCopy.ts';
+import { questionLanguage } from '../voice/spokenLanguage.ts';
 import { NearbyDetector, distanceIntent, sceneIntent, freshReading, measuredMeters, validDepthSnapshot, type DepthReading, type DepthSnapshot, type DepthState } from './depth.ts';
+// Development logging; __DEV__ does not exist when the logic tests run in plain Node.
+const dev = () => typeof __DEV__ !== 'undefined' && __DEV__;
 export interface CameraHandle {
   url?: string; release(): void;
   onEnded?(listener: () => void): void;
@@ -17,7 +20,8 @@ export interface CameraHandle {
   readDepth?(): DepthReading | null;
   depthSnapshot?(): Promise<DepthSnapshot | null>;
 }
-export interface RecognitionEvents { start(): void; speechStart?(): void; result(text: string, final: boolean, confidence?: number): void; end(): void; error(code: string): void }
+// result's language: the language the words were actually spoken in, when known (see voice/spokenLanguage.ts).
+export interface RecognitionEvents { start(): void; speechStart?(): void; result(text: string, final: boolean, confidence?: number, language?: Language): void; end(): void; error(code: string): void }
 export interface SessionPorts {
   ask?(request: AskRequest, signal: AbortSignal): Promise<AskResponse>;
   location?(signal: AbortSignal, timeoutMs?: number): Promise<HistoryLocation | undefined>;
@@ -68,6 +72,8 @@ export interface SessionPorts {
   buzz?(times: 1 | 2): void;
   /** Sends the battery (0..100) to the dashboard. */
   reportBattery?(sessionId: string, battery: number, charging: boolean): Promise<void>;
+  /** Names what is close ahead for the spoken warning ("Careful: a closed door straight ahead, about 80 centimeters away."). */
+  obstacle?(request: { session_id: string; language: Language; near_m: number; depth: DepthSnapshot }, signal: AbortSignal): Promise<string>;
 }
 export type SosState = 'off' | 'countdown' | 'sending' | 'sent' | 'failed';
 export type SessionState = { liveCall?: boolean; active: boolean; id?: string; startedAt?: string; phase: Phase; camera: boolean; cameraUrl?: string; depthState?: DepthState; depthMessage?: string; transport: Transport; registry: 'off' | 'pending' | 'registered' | 'failed'; transcript: string; answer?: Entry; error: string; cameraError: string; voiceError: string; cameraPaused: boolean; sos: SosState };
@@ -103,7 +109,7 @@ export class SessionController {
   private stopListener?: Promise<() => Promise<void>>;
   private stopRequest?: AbortController;
   private stoppedBy = 0;
-  private interruption?: { token: number; text: string; command: Command | null };
+  private interruption?: { token: number; text: string; command: Command | null; language?: Language };
   private buzzWhenListening = false;
   liveHangup?: () => void;
   private lastBattery = '';  // one buzz when listening starts again after the phone has spoken
@@ -197,17 +203,41 @@ export class SessionController {
     this.depthTimer = setInterval(() => {
       if (!this.valid(g) || this.capture !== camera) return;
       const now = Date.now();
-      const status = detector.update(read(), now);
+      const reading = read();
+      const status = detector.update(reading, now);
       const enabled = this.ports.nearbyWarningsEnabled?.() !== false;
       const visual = status === 'near' && !enabled ? 'measuring' : status;
       if (visual !== this.state.depthState) this.set({ depthState: visual });
       if (!enabled || status !== 'near' || this.state.liveCall || this.state.sos === 'countdown' || this.state.sos === 'sending' || this.state.phase === 'paused') return;
       if (detector.takeHaptic(now)) this.ports.buzz?.(2);
-      if (!['listening', 'unavailable'].includes(this.state.phase) || !detector.takeAlert(now)) return;
+      if (this.obstacleBusy || !['listening', 'unavailable'].includes(this.state.phase) || !detector.takeAlert(now)) return;
+      void this.obstacleWarning(g, camera, reading?.nearM);
+    }, 200);
+  }
+  private obstacleBusy = false;
+  /** Says what is close, where and how far. Waits at most 2.5 s for the AI to name it; else says the distance alone. */
+  private async obstacleWarning(g: number, camera: CameraHandle, nearM: number | undefined) {
+    this.obstacleBusy = true;
+    try {
+      const lang = this.language, copy = depthCopy[lang];
+      let text: string = measuredMeters(nearM) ? copy.nearAt(nearM) : copy.near;
+      if (this.ports.obstacle && camera.depthSnapshot && this.state.id && measuredMeters(nearM)) {
+        const request = new AbortController(), timer = setTimeout(() => request.abort(), 2500);
+        try {
+          const picture = await Promise.race([camera.depthSnapshot(), new Promise<null>(done => request.signal.addEventListener('abort', () => done(null)))]);
+          if (picture && validDepthSnapshot(picture) && !request.signal.aborted)
+            text = await this.ports.obstacle({ session_id: this.state.id, language: lang, near_m: nearM, depth: picture }, request.signal);
+        } catch { /* Slow or no AI: the distance alone is still a useful warning. */ }
+        finally { clearTimeout(timer); }
+      }
+      // The user may have started speaking, asked something or ended the session meanwhile.
+      if (!this.valid(g) || this.capture !== camera || this.state.liveCall || lang !== this.language
+        || !['listening', 'unavailable', 'starting'].includes(this.state.phase)) return;
+      if (dev()) console.info('Aether obstacle warning', text);
       // A brief automatic alert owns audio until it finishes. Do not open a
       // second recognizer over it, and never strand input if warning TTS fails.
-      void this.speakText(depthCopy[this.language].near, this.language, true, { interruptible: false, resumeOnError: true });
-    }, 200);
+      await this.speakText(text, lang, true, { interruptible: false, resumeOnError: true });
+    } finally { this.obstacleBusy = false; }
   }
   private publishCamera(g: number, id: string, capture: CameraHandle) {
     const p = ++this.publisherGeneration;
@@ -304,7 +334,7 @@ export class SessionController {
         speechStart: () => {
           if (valid() && ['starting', 'listening'].includes(this.state.phase)) this.set({ phase: 'hearing' });
         },
-        result: (text, final, confidence) => {
+        result: (text, final, confidence, spoken) => {
           if (!valid() || !['starting', 'listening', 'hearing'].includes(this.state.phase)) return;
           this.set({ transcript: text, phase: 'hearing' });
           if (!final) return;
@@ -315,15 +345,28 @@ export class SessionController {
           // While an SOS countdown runs, only "cancel" is listened to.
           if (this.state.sos === 'countdown') return;
           if (this.state.liveCall) { this.retries = 0; return; }
-          if (validTranscript(text, confidence)) { this.retries = 0; void this.question(text, 'speech'); }
+          if (validTranscript(text, confidence)) { this.retries = 0; void this.question(text, 'speech', spoken); }
         },
-        end: () => { if (valid() && ['starting', 'listening', 'hearing'].includes(this.state.phase)) this.retry(g); },
+        end: () => {
+          if (!valid() || !['starting', 'listening', 'hearing'].includes(this.state.phase)) return;
+          // Listening ended with nothing said: that is silence, not a failure. Counting it paused the microphone
+          // after a few quiet seconds, so Aether seemed to answer only one question.
+          if (this.state.phase === 'listening') this.retries = 0;
+          if (dev()) console.info('Aether listen: ended', this.state.phase, this.retries);
+          this.retry(g);
+        },
         error: code => {
           if (!valid()) return;
           if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(code)) { this.stop(); this.set({ phase: 'error', voiceError: 'recognition_denied' }); }
           else if (code === 'language-not-supported') { this.pause(); this.set({ voiceError: 'language_unavailable' }); }
           // Silence is not a failure: someone may take their time before asking, so it never uses up the retries.
-          else { if (code === 'no-speech') this.retries = 0; this.set({ voiceError: code === 'no-speech' ? 'silence' : 'recognition_failed' }); this.retry(g); }
+          else {
+            // Android says "no-speech" or "speech-timeout" when the user is just quiet for a while.
+            const silence = code === 'no-speech' || code === 'speech-timeout';
+            if (silence) this.retries = 0;
+            if (dev()) console.info('Aether listen: error', code, this.retries);
+            this.set({ voiceError: silence ? 'silence' : 'recognition_failed' }); this.retry(g);
+          }
         },
       }, request.signal));
       this.recognitionStartup = pending;
@@ -351,7 +394,7 @@ export class SessionController {
     await this.silencing;
   }
   async typedQuestion(text: string) { if (this.ports.preview) await this.question(text, 'typed'); }
-  private async question(text: string, input: 'speech' | 'typed') {
+  private async question(text: string, input: 'speech' | 'typed', spoken?: Language) {
     const g = this.generation;
     if (this.state.liveCall) return;
     if (!this.valid(g) || ['greeting', 'processing', 'speaking', 'paused'].includes(this.state.phase) || !validTranscript(text)) return;
@@ -360,15 +403,18 @@ export class SessionController {
     this.lastQuestion = normalized; this.lastAt = Date.now();
     // With the camera off there is nothing to look at: say so instead of asking the server.
     if (this.state.cameraPaused) { await this.say(commandCopy[this.language].cameraOffQuestion); return; }
-    const q = ++this.questionGeneration, questionId = this.ports.uuid(), lang = this.language;
-    const valid = () => this.valid(g) && q === this.questionGeneration && lang === this.language;
+    // Ask and answer in the language the user spoke (Arabic words -> Arabic answer), even if the app is set to another.
+    const appLanguage = this.language, lang = questionLanguage(text, spoken, appLanguage);
+    const q = ++this.questionGeneration, questionId = this.ports.uuid();
+    const valid = () => this.valid(g) && q === this.questionGeneration && appLanguage === this.language;
+    if (dev() && lang !== appLanguage) console.info('Aether: question spoken in', lang);
     const intent = distanceIntent(text);
     this.set({ phase: 'processing', transcript: text, error: '', depthMessage: undefined });
     const copy = depthCopy[lang];
     const local = async (reply: string) => {
       if (!valid()) return;
       this.set({ depthMessage: reply });
-      await this.say(reply);
+      await this.speakText(reply, lang, true);
     };
     if (intent === 'center') {
       if (!this.capture?.readDepth) { await local(copy.unavailable); return; }
@@ -443,7 +489,7 @@ export class SessionController {
     if (heard && resume && this.valid(g)) {
       // The user spoke over the answer: run their command or ask their question now, instead of listening again.
       this.set({ phase: 'hearing', transcript: heard.text });
-      void (heard.command ? this.command(heard.command, heard.text) : this.question(heard.text, 'speech')).finally(() => {
+      void (heard.command ? this.command(heard.command, heard.text) : this.question(heard.text, 'speech', heard.language)).finally(() => {
         // Nothing came of it (the same question again within a few seconds, or a command with no reply):
         // the microphone is already off, so listen again instead of staying in "hearing" for good.
         if (this.valid(g) && this.state.phase === 'hearing' && this.ports.recognitionAvailable && !this.retryTimer) {
@@ -471,7 +517,7 @@ export class SessionController {
     const current = () => speakingNow() && this.stopRequest === request && !request.signal.aborted;
     this.stopListener = this.ports.recognition(this.language, {
       start: () => {}, error: () => {},
-      result: (heard, final, confidence) => {
+      result: (heard, final, confidence, spoken) => {
         if (!current() || !final || isOwnVoice(heard, speaking)) return;
         const command = detectCommand(heard);
         // "Stop" is also a cancel alias. Do not let that path interrupt an
@@ -480,7 +526,7 @@ export class SessionController {
         // During an SOS countdown only "cancel" counts, as when listening normally.
         if (this.state.sos === 'countdown' ? command !== 'cancel' : !command && (!validTranscript(heard, confidence) || !isInterruptingQuestion(heard))) return;
         this.stoppedBy = token;
-        this.interruption = { token, text: heard, command };
+        this.interruption = { token, text: heard, command, language: spoken };
         this.ports.stopSpeech();
       },
       end: () => {

@@ -7,9 +7,9 @@ import { playWav } from './playback';
 import type { Language } from '../shared/types';
 
 export const liveCopy = {
- en: { speaking: 'Caregiver is speaking. To ask Aether again, tap End live voice.', active: 'Caregiver call · Assistant paused', end: 'End live voice', failed: 'Live voice unavailable. Check the connection and install the latest app build.' },
- ar: { speaking: 'مقدّم الرعاية يتحدث الآن. لسؤال إيثر مجدداً، اضغط إنهاء الصوت المباشر.', active: 'مكالمة مقدّم الرعاية · المساعد متوقف مؤقتاً', end: 'إنهاء الصوت المباشر', failed: 'الصوت المباشر غير متاح. تحقق من الاتصال وحدّث التطبيق.' },
- fr: { speaking: 'Votre accompagnant vous parle. Pour reprendre avec Aether, appuyez sur Terminer la voix en direct.', active: 'Appel de l’accompagnant · Assistant en pause', end: 'Terminer la voix en direct', failed: 'Voix en direct indisponible. Vérifiez la connexion et mettez à jour l’application.' },
+ en: { speaking: 'Your caregiver is on a live call. Talk normally, they can hear you. To ask Aether again, tap End live voice.', active: 'Caregiver call · Assistant paused', end: 'End live voice', failed: 'Live voice unavailable. Check the connection and install the latest app build.' },
+ ar: { speaking: 'مقدّم الرعاية معك في مكالمة مباشرة. تكلّم بشكل طبيعي، فهو يسمعك. لسؤال إيثر مجدداً، اضغط إنهاء الصوت المباشر.', active: 'مكالمة مقدّم الرعاية · المساعد متوقف مؤقتاً', end: 'إنهاء الصوت المباشر', failed: 'الصوت المباشر غير متاح. تحقق من الاتصال وحدّث التطبيق.' },
+ fr: { speaking: 'Votre accompagnant est en appel avec vous. Parlez normalement, il vous entend. Pour reprendre avec Aether, appuyez sur Terminer la voix en direct.', active: 'Appel de l’accompagnant · Assistant en pause', end: 'Terminer la voix en direct', failed: 'Voix en direct indisponible. Vérifiez la connexion et mettez à jour l’application.' },
 };
 
 export class LiveVoiceReceiver {
@@ -23,6 +23,8 @@ export class LiveVoiceReceiver {
   private ending = Promise.resolve();
   private peer?: InstanceType<ReturnType<typeof loadRtc>['RTCPeerConnection']>;
   private socket?: WebSocket;
+  // The phone's microphone, sent back so the caregiver hears the user (a two-way call).
+  private mic?: { getTracks(): { stop(): void }[]; getAudioTracks(): unknown[] };
   constructor(private origin: string, private sessionId: string, private language: () => Language,
     private begin: () => Promise<boolean>, private ended: () => void, private failed: (text: string) => void) {}
   private async request(path: string, method = 'POST') {
@@ -54,7 +56,8 @@ export class LiveVoiceReceiver {
     const ticket=await this.request('/'+id+'/join');
     if (!current()) return;
     const rtc=loadRtc(), peer=this.peer=new rtc.RTCPeerConnection({iceServers:[]});
-    peer.addTransceiver('audio',{direction:'recvonly'});
+    // No transceiver is added here: the dashboard's offer creates the audio line, and the microphone is
+    // attached to it after the offer arrives (see 'offer' below), which makes the call two-way.
     const socket=this.socket=new WebSocket(this.origin.replace(/^http/,'ws')+'/api/v1/live-voice/signal');
     const send=(value: unknown) => { if (current() && socket.readyState===1) socket.send(JSON.stringify(value)); };
     const candidates: unknown[]=[];
@@ -97,6 +100,8 @@ export class LiveVoiceReceiver {
         if(message.type==='pong') lastPong=Date.now();
         if(message.type==='offer') {
           await peer.setRemoteDescription(new rtc.RTCSessionDescription({type:'offer',sdp:message.sdp}));
+          await this.attachMicrophone(rtc,peer,current);
+          if (!current()) return;
           for(const candidate of candidates.splice(0)) await peer.addIceCandidate(new rtc.RTCIceCandidate(candidate as any));
           const answer=await peer.createAnswer();
           if (!current()) return;
@@ -108,9 +113,19 @@ export class LiveVoiceReceiver {
     socket.onclose=() => {if(current()) this.end();};
     socket.onerror=() => {if(current()) {this.failed(liveCopy[this.language()].failed);this.end();}};
   }
+  /** Adds the phone's microphone to the call. Without it (permission or hardware) the caregiver is still heard. */
+  private async attachMicrophone(rtc: ReturnType<typeof loadRtc>, peer: NonNullable<LiveVoiceReceiver['peer']>, current: () => boolean) {
+    try {
+      const mic=await rtc.mediaDevices.getUserMedia({audio:true,video:false});
+      if (!current()) { mic.getTracks().forEach(track => track.stop()); return; }
+      this.mic=mic;
+      mic.getAudioTracks().forEach(track => peer.addTrack(track,mic));
+    } catch { if (__DEV__) console.warn('Aether live voice: microphone unavailable, caregiver is still heard'); }
+  }
   end = () => {
     const id=this.call;this.call=undefined;
     clearInterval(this.ping);clearTimeout(this.deadline);clearInterval(this.statsTimer);
+    this.mic?.getTracks().forEach(track => track.stop());this.mic=undefined;
     this.socket?.close();this.socket=undefined;this.peer?.close();this.peer=undefined;
     if(!id) return this.ending;
     this.closing=true;

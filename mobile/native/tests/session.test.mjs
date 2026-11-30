@@ -171,6 +171,17 @@ test('silence keeps listening however long it lasts; real recognition failures s
   h.controller.stop();
 });
 
+test("Android's quiet timeouts and silent ends never pause listening (Aether kept answering after the first question)", async () => {
+  const h = harness();
+  await h.controller.start('en');
+  for (let i = 0; i < 6; i++) {
+    // Some phones report a quiet wait as "speech-timeout", others just end without an error.
+    if (i % 2) h.events.at(-1).error('speech-timeout'); else h.events.at(-1).end();
+    await new Promise(resolve => setTimeout(resolve, 450)); await tick();
+    assert.equal(h.events.length, i + 2); assert.equal(h.controller.getSnapshot().phase, 'listening');
+  }
+  h.controller.stop();
+});
 test('opening feedback waits for wake release, precedes camera/mic, and speaks once before listening (EN/AR)', async () => {
   for (const language of ['en', 'ar']) {
     const release = deferred(), greeting = deferred(), order = [];

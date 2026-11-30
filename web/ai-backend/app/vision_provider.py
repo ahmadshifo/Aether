@@ -20,6 +20,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 log = logging.getLogger("ai.vision")
 
@@ -148,6 +149,29 @@ def _post(model: str, key: str, body: dict, timeout: float) -> dict:
         return json.load(response)
 
 
+# Gemini usually answers in 2-5 s but sometimes hangs for 20 s+ when Google is busy (measured 2026-11-30).
+# If no answer after HEDGE_SECONDS, the same question is sent once more and whichever answer comes first wins.
+HEDGE_SECONDS = float(os.getenv("GEMINI_HEDGE_SECONDS", "3.5"))
+_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
+
+
+def _race(model: str, key: str, body: dict, timeout: float) -> dict:
+    """_post, plus one backup copy of the request if the first is slow. The first success wins."""
+    first = _pool.submit(_post, model, key, body, timeout)
+    wait([first], timeout=HEDGE_SECONDS)
+    if first.done():
+        # Answered or failed fast (quota, busy, network timeout): the caller's normal retry rules apply.
+        return first.result()
+    backup = _pool.submit(_post, model, key, body, max(timeout - HEDGE_SECONDS, 1.0))
+    error: BaseException | None = None
+    for done in as_completed((first, backup)):
+        try:
+            return done.result()
+        except BaseException as failure:  # noqa: BLE001 - re-raised below when both copies fail
+            error = failure
+    raise error  # type: ignore[misc]
+
+
 def ask(question: str, language: str, pictures: list[tuple[bytes, float]],
         measured: tuple[bytes, str] | None = None) -> tuple[str, bool]:
     """One short answer about the pictures, in the user's language."""
@@ -166,7 +190,7 @@ def generate(make_body, parse):
         if left < 2:
             break
         try:
-            return parse(_post(model, key, make_body(thinking), min(left, REQUEST_SECONDS)))
+            return parse(_race(model, key, make_body(thinking), min(left, REQUEST_SECONDS)))
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:300]
             if error.code == 429:

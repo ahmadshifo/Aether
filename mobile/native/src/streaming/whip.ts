@@ -20,7 +20,9 @@ export class WhipPublisher {
   private listeners: (() => void)[] = [];
   private transportTimer?: ReturnType<typeof setTimeout>;
   private disconnectTimer?: ReturnType<typeof setTimeout>;
-  constructor(private pc: Peer, private state: (value: Transport) => void, private fetcher: typeof fetch = fetch, private timeout = 12000, private disconnectGrace = 4000) {}
+  // authorize: a short key from the AI backend; MediaMTX accepts video only from the session's own account.
+  constructor(private pc: Peer, private state: (value: Transport) => void, private fetcher: typeof fetch = fetch, private timeout = 12000, private disconnectGrace = 4000,
+    private authorize?: () => Promise<string>) {}
   private fail() { if (this.stopped) return; try { this.stop(); } finally { this.state('failed'); } }
   async start(endpoint: string) {
     if (this.stopped) return;
@@ -43,9 +45,11 @@ export class WhipPublisher {
       if (this.stopped) return;
       const sdp = this.pc.localDescription?.sdp;
       if (!sdp?.startsWith('v=0')) throw Error('whip_sdp');
+      const token = this.authorize ? await this.authorize() : undefined;
+      if (this.stopped) return;
       const timer = setTimeout(() => this.abort.abort(), this.timeout);
       try {
-        const response = await this.fetcher(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/sdp', Accept: 'application/sdp' }, body: sdp, signal: this.abort.signal, credentials: 'omit', redirect: 'error' });
+        const response = await this.fetcher(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/sdp', Accept: 'application/sdp', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: sdp, signal: this.abort.signal, credentials: 'omit', redirect: 'error' });
         if (response.redirected || response.status !== 201) throw Error(`whip_response_${response.status}`);
         this.resource = resourceLocation(response.headers.get('Location'), endpoint);
         // An aborted native POST can still return a created resource. Always delete it.

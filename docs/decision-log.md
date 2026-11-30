@@ -221,3 +221,32 @@ Record the date, owner, affected services, reason, and approved new contract ver
   (`mobile/native/src/voice/liveVoice.ts`, test `tests/liveChime.native.test.tsx`). The Android player also
   pads any sound shorter than its buffer with silence (`AetherAudioModule.kt`, needs a new Android build).
 - Affects Member 1's app: needs Hassan's approval. No API or database change.
+
+## 2026-11-30 - README files rewritten (Member 2)
+
+- Root `README.md` now describes the project, its features, safety rules, architecture, team, tech stack,
+  setup steps, tests and common problems; `docs/SETUP.md` stays the full guide.
+- Rewrote `web/README.md`, `tests/README.md`, and the outdated `mobile/README.md`,
+  `mobile/native/README.md` and `mobile/streaming/README.md` (they still described Azure voice, "visual AI
+  pending" and https-only stream addresses). `multimedia/` READMEs were not touched.
+- Documentation only, no code, API or database change. The `mobile/` READMEs need Hassan's approval.
+
+## 2026-11-30 - Two-way caregiver call, private video, clearer warnings, spoken language (Member 2)
+
+- Caregiver call is now two-way: the phone adds its microphone to the dashboard's WebRTC call
+  (`mobile/native/src/voice/liveVoice.ts`) and the dashboard plays it (`web/dashboard/src/services/liveVoiceClient.js`).
+  Audio still goes directly phone <-> browser; the backend WebSocket only passes the set-up messages.
+- Video is private to its account: MediaMTX now asks the AI backend before every publish/watch
+  (`authMethod: http` in `mobile/streaming/mediamtx.yml`, `web/ai-backend/app/media.py`). The phone and dashboard
+  send a 60-second key (`POST /api/v1/media/token`) as `Authorization: Bearer`. The multimedia service still reads
+  over RTSP from 127.0.0.1 without a key. The dashboard no longer forwards MediaMTX's `/v3` stream list.
+  New endpoints, contract amendment still to add to `shared/contracts/api-v1.yaml`.
+- `npm start` restarts MediaMTX when the laptop's Wi-Fi address changes (a stale address broke every stream).
+- Obstacle warnings say what and where: `POST /api/v1/obstacle` (`web/ai-backend/app/obstacle.py`) names the
+  thing with Gemini from one face-blurred picture ("Careful: a closed door straight ahead, about 80 centimeters
+  away."); the phone says the distance alone if the AI takes over 2.5 s. Nothing is saved; never says "safe".
+- Questions are asked and answered in the language spoken: Arabic script -> Arabic; Android 14+ language switching
+  (en/ar/fr) when the phone's recognizer supports it (`mobile/native/src/voice/spokenLanguage.ts`, `recognition.ts`).
+- Quiet "speech-timeout" errors and silent ends no longer count as failures, so listening is not paused after
+  one answer (`mobile/native/src/session/controller.ts`).
+- Affects Member 1's app and streaming config: needs Hassan's approval. No database change.

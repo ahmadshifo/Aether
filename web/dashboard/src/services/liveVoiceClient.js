@@ -1,4 +1,5 @@
-// Direct encrypted WebRTC audio; the backend relays signaling only.
+// Direct encrypted two-way WebRTC audio between this browser and the phone. The backend's WebSocket only
+// passes the set-up messages (offer, answer, network candidates); the voices never go through the server.
 export async function requestCall(path, body, method = 'POST') {
   const response = await fetch('/api/v1/live-voice' + path, { method, credentials: 'include',
     headers: { 'Content-Type': 'application/json' }, ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }) });
@@ -29,6 +30,13 @@ export class LiveVoiceSender {
       this.call = call;
       const peer = this.peer = new RTCPeerConnection({ iceServers: [] });
       stream.getTracks().forEach(track => peer.addTrack(track, stream));
+      // The phone user's voice comes back on the same connection; play it here.
+      const speaker = this.speaker = new Audio(); speaker.autoplay = true;
+      peer.ontrack = event => {
+        if (!current() || event.track.kind !== 'audio') return;
+        speaker.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+        void speaker.play().catch(() => {});
+      };
       this.context = new AudioContext(); await this.context.resume();
       const analyser = this.context.createAnalyser(); analyser.fftSize = 256;
       this.context.createMediaStreamSource(stream).connect(analyser);
@@ -74,6 +82,7 @@ export class LiveVoiceSender {
     clearInterval(this.ping); clearTimeout(this.deadline); cancelAnimationFrame(this.frame);
     this.stream?.getTracks().forEach(track => track.stop()); this.stream = null;
     this.socket?.close(); this.socket = null; this.peer?.close(); this.peer = null;
+    if (this.speaker) { this.speaker.pause(); this.speaker.srcObject = null; this.speaker = null; }
     void this.context?.close().catch(() => {}); this.context = null; this.onLevel(0);
     if (this.call) void requestCall('/' + this.call.call_id + '/end').catch(() => {});
     this.call = null;

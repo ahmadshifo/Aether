@@ -113,7 +113,7 @@ export class LocalVoice {
     const device = () => recognize(language, { ...events, error: code => {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
-    } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil });
+    } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true });
     // Questions use the phone's own speech recognition on iPhone and Android: it is faster and
     // tuned to each phone's microphone. Speaking still uses the local voice model (speak above).
     if (!options.duringPlayback) return signal.aborted ? async () => {} : device();
@@ -180,7 +180,8 @@ export class LocalVoice {
         if (stopped || signal.aborted) return;
         if (!['en', 'ar', 'fr'].includes(result.lang) || typeof result.text !== 'string') throw Error('invalid_transcript');
         this.restored();
-        if (result.text.trim()) events.result(result.text, true);
+        // Whisper detects the spoken language itself (lang=auto).
+        if (result.text.trim()) events.result(result.text, true, undefined, result.lang);
         if (!stopped && !signal.aborted) events.end();
       })().catch(() => { if (!stopped) void fail(); });
     }));

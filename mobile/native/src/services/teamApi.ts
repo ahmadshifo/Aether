@@ -64,6 +64,18 @@ export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onU
     async device(sessionId: string, battery: number, charging: boolean, signal: AbortSignal): Promise<void> {
       await send('/api/v1/device', 'POST', { session_id: sessionId, battery: Math.round(battery), charging }, signal);
     },
+    /** A 60-second key that lets MediaMTX accept this account's video (web/ai-backend/app/media.py). */
+    async mediaToken(sessionId: string, signal: AbortSignal): Promise<string> {
+      const body = await send('/api/v1/media/token', 'POST', { session_id: sessionId, action: 'publish' }, signal);
+      if (typeof body?.token !== 'string' || !body.token) throw Error('server_unavailable');
+      return body.token;
+    },
+    /** The spoken obstacle warning: what is close, where, and how far ("Careful: a closed door straight ahead, ..."). */
+    async obstacle(request: { session_id: string; language: Language; near_m: number; depth: DepthSnapshot }, signal: AbortSignal): Promise<string> {
+      const body = await send('/api/v1/obstacle', 'POST', request, signal);
+      if (typeof body?.warning !== 'string' || !body.warning.trim()) throw Error('answer_invalid');
+      return body.warning.trim();
+    },
     async updateName(name: string, userId: string, signal: AbortSignal) {
       name = name.trim();
       if (!name || [...name].length > 80) throw Error('invalid_name');

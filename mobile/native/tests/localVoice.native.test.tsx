@@ -112,7 +112,7 @@ test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignore
   expect(url).toBe('http://localhost:8002/api/v1/voice/stt?lang=auto');
   expect(options.headers['Content-Type']).toBe('audio/wav');
   expect(options.body).toBeInstanceOf(ArrayBuffer);
-  expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true);
+  expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true, undefined, spokenLanguage);  // whisper reports the spoken language
   expect(heard.speechStart).toHaveBeenCalledTimes(1);
   expect(heard.end).toHaveBeenCalledTimes(1);
   expect(listeners.size).toBe(0);

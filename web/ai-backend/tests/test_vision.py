@@ -146,5 +146,32 @@ class TransportRecoveryTests(unittest.TestCase):
         self.assertEqual(post.call_count, 1)
 
 
+class SlowGeminiTests(unittest.TestCase):
+    """A slow Gemini reply gets a backup copy; the first answer back is spoken."""
+
+    def test_slow_first_request_is_beaten_by_the_backup(self):
+        import threading
+        release = threading.Event()
+        calls = []
+
+        def post(model, key, body, timeout):
+            calls.append(timeout)
+            if len(calls) == 1:
+                release.wait(5)  # the first copy hangs like a busy Google server
+                return reply("Late.")
+            return reply("A closed door straight ahead.")
+
+        with patch.object(vision_provider, "HEDGE_SECONDS", 0.05), patch.object(vision_provider, "_post", side_effect=post),                 patch.dict("os.environ", {"GEMINI_API_KEY": "test", "AI_PROVIDER": "gemini"}):
+            answer, _ = vision_provider.ask("What is ahead?", "en", [(b"jpeg", 0.5)])
+        release.set()
+        self.assertEqual(answer, "A closed door straight ahead.")
+        self.assertEqual(len(calls), 2)
+
+    def test_fast_answer_sends_only_one_request(self):
+        with patch.object(vision_provider, "_post", return_value=reply("Blue.")) as post,                 patch.dict("os.environ", {"GEMINI_API_KEY": "test", "AI_PROVIDER": "gemini"}):
+            self.assertEqual(vision_provider.ask("Colour?", "en", [(b"jpeg", 0.5)])[0], "Blue.")
+        self.assertEqual(post.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

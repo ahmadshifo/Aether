@@ -90,7 +90,9 @@ export function Account({ auth, session, endpoints, saveEndpoints, changeLanguag
       prepareRecognition: voice.prepare, speak: speech.speak, stopSpeech: speech.stop,
       location: (signal, timeoutMs) => location.capture(signal, timeoutMs),
       recognition: voice.recognize,
-      publish: (handle, id, state) => nativePublisher(handle, `${endpoints.media}/live/${id}/whip`, state), register: (action, id) => registry.request(action, id),
+      publish: (handle, id, state) => nativePublisher(handle, `${endpoints.media}/live/${id}/whip`, state,
+        () => api.mediaToken(id, new AbortController().signal)), register: (action, id) => registry.request(action, id),
+      obstacle: (request, signal) => api.obstacle(request, signal),
       keepAwake: active => {
         const g = ++wakeGeneration;
         if (wakeTag) void KeepAwake.deactivateKeepAwake(wakeTag);

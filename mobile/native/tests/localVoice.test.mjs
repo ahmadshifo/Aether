@@ -101,7 +101,7 @@ for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosse
     ...Array(3).fill(h.silence), ...Array(40).fill(h.speech), ...Array(11).fill(h.silence),
   ]);
   assert.deepEqual(new Uint8Array(h.stt[0].options.body), expected);
-  assert.deepEqual(h.results, [['Where is the door?', true]]);
+  assert.deepEqual(h.results, [['Where is the door?', true, undefined, 'en']]);  // whisper's detected language comes along
   assert.equal(h.counts.ended, 1);
   assert.equal(h.counts.stops, 1);
   assert.equal(h.listenerCount, 0);
@@ -137,7 +137,7 @@ test('continuous speech still reaches STT at its 15-second cap', async t => {
   const wav = new Uint8Array(h.stt[0].options.body), view = new DataView(wav.buffer);
   assert.equal(view.getUint32(40, true), 16000 * 15 * 2);
   assert.equal(wav.length, 480044);
-  assert.deepEqual(h.results, [['Where is the door?', true]]);
+  assert.deepEqual(h.results, [['Where is the door?', true, undefined, 'en']]);  // whisper's detected language comes along
   assert.equal(h.time.pending, 0);
 });
 

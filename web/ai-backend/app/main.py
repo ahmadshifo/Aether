@@ -21,6 +21,8 @@ from app.streams import router as streams_router
 from app.summary import router as summary_router
 from app.voice import router as voice_router
 from app.live_voice import router as live_voice_router, init_calls, maintain_calls, calls, end
+from app.media import router as media_router
+from app.obstacle import router as obstacle_router
 
 
 @asynccontextmanager
@@ -50,7 +52,7 @@ class BoundAskBody:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != "/api/v1/ask" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["path"] not in ("/api/v1/ask", "/api/v1/obstacle") or scope["method"] != "POST":
             return await self.app(scope, receive, send)
         scope.setdefault("state", {})["ask_arrival"] = datetime.now(UTC)
         body = bytearray()
@@ -89,6 +91,8 @@ app.include_router(alerts_router)
 app.include_router(caregiver_router)
 app.include_router(voice_router)
 app.include_router(live_voice_router)
+app.include_router(media_router)
+app.include_router(obstacle_router)
 
 
 @app.exception_handler(ApiError)

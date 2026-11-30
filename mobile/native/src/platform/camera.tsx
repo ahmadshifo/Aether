@@ -89,7 +89,7 @@ export function nativeCamera(signal: AbortSignal): Promise<CameraHandle> {
   acquiring = next.then(() => {}, () => {});
   return next;
 }
-export function nativePublisher(camera: CameraHandle, endpoint: string, state: (value: Transport) => void) {
+export function nativePublisher(camera: CameraHandle, endpoint: string, state: (value: Transport) => void, authorize?: () => Promise<string>) {
   const rtc = loadRtc(), stream = (camera as CameraHandle & { stream: import('react-native-webrtc').MediaStream }).stream;
   const track = stream?.getVideoTracks()[0]; if (!track) throw Error('camera_unavailable');
   return new RecoveringPublisher(update => {
@@ -98,7 +98,7 @@ export function nativePublisher(camera: CameraHandle, endpoint: string, state: (
       const transceiver = peer.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
       preferVP8(() => rtc.RTCRtpSender.getCapabilities?.('video'), codecs => transceiver.setCodecPreferences?.(codecs));
     } catch (error) { peer.close(); throw error; }
-    const publisher = new WhipPublisher(peer as unknown as Peer, update, nativeFetch);
+    const publisher = new WhipPublisher(peer as unknown as Peer, update, nativeFetch, undefined, undefined, authorize);
     return { start: async () => {
       try { await publisher.start(endpoint); }
       catch (error) {

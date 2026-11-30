@@ -136,6 +136,24 @@ for (const service of services) {
   }
 }
 
+// The laptop's Wi-Fi address can change (a new DHCP lease). MediaMTX tells the phone where to send video using the
+// address it started with, so a stale one makes every stream fail ("deadline exceeded while waiting connection").
+// Restart it on the new address.
+let videoHost = host;
+const videoService = services.find(service => service.name === 'video');
+setInterval(() => {
+  const child = running.get('video');
+  if (!child) return;
+  let next;
+  try { next = selectLanHost(os.networkInterfaces(), process.env.AETHER_LAN_HOST || undefined).address; } catch { return; }
+  if (next === videoHost) return;
+  console.log(`\nThis PC's Wi-Fi address changed from ${videoHost} to ${next}: restarting the video server.`);
+  console.log(`Phone Connection screen: server http://${next}:8002, media http://${next}:8889.`);
+  videoHost = next;
+  child.once('exit', () => run({ ...videoService, env: mediaLanEnvironment(next) }));
+  spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
+}, 10000);
+
 for (const url of toOpen) spawn(`start "" ${url}`, { shell: true, stdio: 'ignore' });
 if (!running.size) { console.log('\nEverything is already running in another terminal. Press Ctrl+C there to stop it.'); process.exit(0); }
 console.log(host ? `\nPhone: scan Expo's QR code or enter http://${host}:8083 in the development launcher. Ctrl+C stops app services; docker compose stop stops Docker services.` : '\nNo Wi-Fi address found: connect this PC to Wi-Fi, then run npm start again.');

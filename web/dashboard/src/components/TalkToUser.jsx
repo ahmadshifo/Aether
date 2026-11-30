@@ -10,7 +10,7 @@ export default function TalkToUser() {
   const active=state==='Connecting'||state==='Live';
   return <section className="card section section-tight" aria-label="Talk to user">
     <h2 className="card-title">Talk to user</h2>
-    <p>Your microphone streams live to the active phone on this account. Audio is not recorded.</p>
+    <p>A live two-way call with the phone on this account: they hear you, and you hear them. Audio is not recorded.</p>
     <p role="status">{state}</p>
     <meter aria-label="Microphone level" min="0" max="1" value={level} style={{width:'100%'}} />
     {error && <p role="alert">{error}</p>}
