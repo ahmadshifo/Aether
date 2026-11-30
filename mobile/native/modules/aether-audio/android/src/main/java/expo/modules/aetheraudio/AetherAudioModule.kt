@@ -41,7 +41,10 @@ class AetherAudioModule : Module() {
     AsyncFunction("startCapture") { captureId: String ->
       stopCapture()
       val minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-      val record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
+      // VOICE_RECOGNITION is tuned for speech-to-text. VOICE_COMMUNICATION came back about 10x too quiet on a
+      // Galaxy A53 outside a phone call, so speech never crossed the detection level. Echo cancelling is still
+      // attached below.
+      val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
         AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 6400))
       if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); throw IllegalStateException("audio_capture") }
       recorder = record
@@ -64,6 +67,8 @@ class AetherAudioModule : Module() {
           if (captureGeneration.get() == generation) sendEvent("captureError", mapOf("capture_id" to captureId, "code" to "audio-capture"))
         }
       }
+      // Return nothing: the Thread object from thread {} cannot be sent back to JavaScript and made the call fail.
+      Unit
     }
     AsyncFunction("stopCapture") { stopCapture() }
     AsyncFunction("stopPlayback") { stopPlayback() }

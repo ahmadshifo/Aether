@@ -285,13 +285,12 @@ test('crossing the threshold a second time during cooldown does not interrupt ag
   assert.equal(h.spoken.length, 1);
 });
 
-for (const action of ['pause', 'camera off', 'stop', 'SOS']) {
+for (const action of ['pause', 'stop', 'SOS']) {
   test(`proximity does not speak during ${action} or add warning History`, async t => {
     const h = await session(t);
     await h.range(1.3);
     if (action === 'pause') h.controller.pause();
     if (action === 'stop') h.controller.stop();
-    if (action === 'camera off') await h.say('Camera off');
     if (action === 'SOS') {
       await h.say('I need help');
       assert.equal(h.controller.getSnapshot().sos, 'countdown');

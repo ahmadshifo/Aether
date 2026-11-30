@@ -100,7 +100,7 @@ export function Account({ auth, session, endpoints, saveEndpoints, changeLanguag
       savePhoto: async (snapshot, valid) => { try { return await savePhoto(repository.key, snapshot.uri, snapshot.capturedAt, valid); } finally { await FileSystem.deleteAsync(snapshot.uri, { idempotent: true }).catch(() => {}); } },
       discardPhoto: photo => { void discardPhoto(repository.key, photo).catch(() => {}); }, answer: entry => repository.upsert(entry),
       discardSnapshot: snapshot => { void FileSystem.deleteAsync(snapshot.uri, { idempotent: true }).catch(() => {}); },
-      // Safety commands said during a session: SOS, its phone call, and camera off/on.
+      // Safety commands said during a session: SOS and its phone call.
       sos: id => api.sos(id, new AbortController().signal),
       sosNumber: () => api.sosNumber(new AbortController().signal),
       // Opens the phone's call screen with the number filled in (calling directly needs a new app build).
@@ -176,7 +176,7 @@ export function Account({ auth, session, endpoints, saveEndpoints, changeLanguag
     const sub = AppState.addEventListener('change', value => setForeground(value === 'active' || permissionPending()));
     return () => sub.remove();
   }, []);
-  const wakeOn = loaded && preferences.wake === true && runtime.caps.recognition && foreground && !media.active && media.phase !== 'speaking' && page !== 'assistant' && page !== 'help' && page !== 'history' && !confirm;
+  const wakeOn = loaded && preferences.wake === true && runtime.caps.recognition && foreground && !media.active && media.phase !== 'speaking' && page !== 'welcome' && page !== 'assistant' && page !== 'help' && page !== 'history' && !confirm;
   useEffect(() => {
     if (!wakeOn) return;
     const stop = listenForWakeWord(() => start(), () => { updatePrefs({ wake: false }); setNotice(m.wakeUnavailable); });

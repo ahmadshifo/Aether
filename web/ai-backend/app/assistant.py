@@ -29,7 +29,7 @@ log = logging.getLogger("ai.assistant")
 # A bare "before" or "today" is not enough: "what's before me?", "is a car coming before I cross?" and
 # "read today's menu" are about the camera now. Past questions still match "did I ...", "earlier", "ago"...
 HISTORY_WORDS = re.compile(
-    r"\b(earlier|ago|remember|this morning|yesterday|last time|previously|where (did|was)|before (that|now)|"
+    r"\b(earlier|ago|remember|this morning|yesterday|last time|previously|what was in ?front( of me)?|where (did|was)|before (that|now)|"
     r"did i (ask|see|leave|put)|what did you (say|tell)|did you (say|tell)|have i (seen|asked|been)|"
     r"my (history|questions)|last question)\b|"
     r"(سابق|سابقا|سابقًا|تذكر|أين كان|من قبل|مبارح|امبارح|البارحة|شو سألت|ماذا سألت|وين حطيت|وين شفت|أين رأيت|شو قلتلي|ماذا قلت لي)|"
@@ -39,13 +39,14 @@ RECENT_WORDS = re.compile(r"\b(just|passed|last|recently|a moment|behind me|went
                           r"(للتو|مررت|قبل قليل|خلفي|الأخير)", re.IGNORECASE)
 LIMITS = {"latest": 2, "recent": 3, "history": 3}
 # "What's in front of me" waits this long after the question, so the camera can settle on what the user
-# means and the answer sees the view from after the question.
-AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "3"))
+# means. The check loop below then waits for a frame taken after the question, so a longer fixed wait only
+# added delay (it was 3 s).
+AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "1"))
 LATEST_POOL = 10  # candidates checked for a new frame after this question
 # Right after Start the first frames need several seconds to arrive (stream online, then picked up and read).
 # If none are there yet, keep checking this much longer before saying the camera shows nothing.
 STARTUP_SECONDS = float(os.getenv("ASK_STARTUP_WAIT_SECONDS", "8"))
-CHECK_EVERY = 1.0
+CHECK_EVERY = 0.5  # how often to look for a frame taken after the question
 
 ANSWERS = {
     "en": {

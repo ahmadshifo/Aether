@@ -1,6 +1,7 @@
 import { recognize } from '../src/voice/recognition';
 const mockListeners = new Map<string, (...args: unknown[]) => void>();
 const mockModule = {
+  getPermissionsAsync: jest.fn(async () => ({ granted: true })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })), isRecognitionAvailable: () => true,
   getSupportedLocales: jest.fn(async () => ({ locales: ['en-US', 'fr-FR', 'ar-LB'], installedLocales: [] })),
   addListener: jest.fn((event: string, callback: (...args: unknown[]) => void) => { mockListeners.set(event, callback); return { remove: jest.fn() }; }),

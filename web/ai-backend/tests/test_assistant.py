@@ -61,7 +61,7 @@ class EvidenceTests(unittest.TestCase):
         sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
         mode, frames = assistant.find_evidence(memory, "s", "what is in front of me", ASKED, 0, sleep, 8, lambda: now[0])
         self.assertEqual([item["frame_id"] for item in frames], ["new-place"])
-        self.assertEqual(now[0], 2)
+        self.assertEqual(now[0], 1.0)  # third check, half a second apart
         self.assertTrue(all(mode == "latest" for mode, _ in memory.calls))
 
     def test_stalled_third_question_does_not_fall_back_to_two_minute_memory(self):
@@ -82,7 +82,7 @@ class EvidenceTests(unittest.TestCase):
         sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
         _, frames = assistant.find_evidence(memory, "s", "what's in front of me", ASKED, 0, sleep, 8, lambda: now[0])
         self.assertEqual([f["frame_id"] for f in frames], ["first"])
-        self.assertEqual(now[0], 2.0)  # found on the third check, a second apart
+        self.assertEqual(now[0], 1.0)  # found on the third check, half a second apart
 
     def test_gives_up_after_the_startup_wait(self):
         memory, now = FakeMemory([]), [0.0]
@@ -97,7 +97,7 @@ class EvidenceTests(unittest.TestCase):
         result = assistant.answer("what's in front of me", "en", "s", memory, asked_at=ASKED, wait=0)
         self.assertEqual(result.evidence_frame_ids, ["after"])
         self.assertTrue(result.uncertain)
-        self.assertEqual(assistant.AFTER_SECONDS, 3.0)
+        self.assertEqual(assistant.AFTER_SECONDS, 1.0)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,12 @@ export const localVoiceCopy = {
   fr: 'La voix locale est indisponible. La voix du téléphone est utilisée ; répétez votre question si nécessaire.',
 };
 
+/** Split an answer after its first sentence when both parts are long enough to be worth it. */
+export function splitForSpeech(text: string): [string, string?] {
+  const match = /^(.{20,}?[.!?؟。])\s+(\S.{15,})$/su.exec(text.trim());
+  return match ? [match[1], match[2]] : [text];
+}
+
 export class LocalVoice {
   private unavailableUntil = 0;
   private deviceOfflineUntil = 0;
@@ -47,7 +53,11 @@ export class LocalVoice {
   prepare = async (signal: AbortSignal) => {
     if (!this.audio) return prepareRecognition(signal);
     const granted = await duringPermission(async () => {
-      if (Platform.OS === 'android') return await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO) === PermissionsAndroid.RESULTS.GRANTED;
+      if (Platform.OS === 'android') {
+        const mic = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+        if (await PermissionsAndroid.check(mic)) return true;
+        return await PermissionsAndroid.request(mic) === PermissionsAndroid.RESULTS.GRANTED;
+      }
       return this.audio!.prepare();
     }, signal);
     if (!signal.aborted && !granted) throw Error('recognition_denied');
@@ -57,23 +67,40 @@ export class LocalVoice {
     if (signal.aborted) return 'cancelled';
     if (!this.audio || Date.now() < this.unavailableUntil) { this.fallback(language); return null; }
     let subscription: Subscription | undefined;
-    try {
+    const audio = this.audio;
+    const synthesize = async (part: string) => {
       const response = await this.request('tts', { method: 'POST', signal,
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: language }) }, 30000);
-      if (signal.aborted) return 'cancelled';
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: part, lang: language }) }, 30000);
       const wav = new Uint8Array(await response.arrayBuffer());
-      if (signal.aborted) return 'cancelled';
       if (wav.length > 16 * 1024 * 1024 || !response.headers.get('content-type')?.includes('audio/wav')) throw Error('invalid_audio');
-      const playbackId = `${Date.now()}-${Math.random()}`;
-      if (__DEV__) console.info('Aether voice: WAV ready', { bytes: wav.length, rate });
-      subscription = this.audio.addListener('playbackStarted', event => { if (event.playback_id === playbackId && !signal.aborted) {
-        if (__DEV__) console.info('Aether voice: native playback started');
-        onStart();
-      } });
-      const result = await playWav(this.audio, wav, rate, playbackId, signal);
-      if (__DEV__) console.info('Aether voice: native playback completed', result);
-      if (!signal.aborted) this.restored();
-      return signal.aborted ? 'cancelled' : result;
+      return wav;
+    };
+    try {
+      // A long answer starts playing after its first sentence; the rest is made while that plays.
+      const [first, rest] = splitForSpeech(text);
+      const firstWav = await synthesize(first);
+      if (signal.aborted) return 'cancelled';
+      const restWav = rest ? synthesize(rest) : undefined;
+      restWav?.catch(() => {}); // awaited below; avoid an unhandled rejection while the first part plays
+      let started = false, result: 'done' | 'cancelled' = 'done';
+      for (const next of [Promise.resolve(firstWav), restWav]) {
+        if (!next) continue;
+        const wav = await next;
+        if (signal.aborted) return 'cancelled';
+        const playbackId = `${Date.now()}-${Math.random()}`;
+        if (__DEV__) console.info('Aether voice: WAV ready', { bytes: wav.length, rate });
+        subscription?.remove();
+        subscription = audio.addListener('playbackStarted', event => { if (event.playback_id === playbackId && !signal.aborted && !started) {
+          started = true;
+          if (__DEV__) console.info('Aether voice: native playback started');
+          onStart();
+        } });
+        result = await playWav(audio, wav, rate, playbackId, signal);
+        if (__DEV__) console.info('Aether voice: native playback completed', result);
+        if (signal.aborted || result === 'cancelled') return 'cancelled';
+      }
+      this.restored();
+      return result;
     } catch (error) {
       if (__DEV__) console.warn('Aether voice: playback failed', error instanceof Error ? error.message : 'native error');
       if (signal.aborted) return 'cancelled';
@@ -87,12 +114,13 @@ export class LocalVoice {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
     } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil });
-    // System dictation can replace the iOS audio session and stop an answer. If
-    // local barge-in is unavailable, leave playback alone; the Stop button works.
-    if (!this.audio || Date.now() < this.unavailableUntil) {
-      if (options.duringPlayback) return async () => {};
-      this.fallback(language); return device();
-    }
+    // Questions use the phone's own speech recognition on iPhone and Android: it is faster and
+    // tuned to each phone's microphone. Speaking still uses the local voice model (speak above).
+    if (!options.duringPlayback) return signal.aborted ? async () => {} : device();
+    // Talking over an answer keeps the local capture: system dictation can replace the iOS audio
+    // session and stop the answer. If local barge-in is unavailable, leave playback alone; the
+    // Stop button works.
+    if (!this.audio || Date.now() < this.unavailableUntil) return async () => {};
     try {
       await this.request('health', { signal }, 3000);
       await this.prepare(signal);
@@ -167,7 +195,10 @@ export class LocalVoice {
         if (!chunks && !processing && !stopped) void fail();
       }, 5000);
       events.start();
-    } catch { await fail(); }
+    } catch (error) {
+      if (__DEV__) console.warn('Aether voice: capture start failed', error instanceof Error ? error.message : 'native error');
+      await fail();
+    }
     return stop;
   };
 }

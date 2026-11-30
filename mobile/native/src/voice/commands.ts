@@ -1,11 +1,11 @@
 // Spoken commands that the session handles itself instead of sending them to the assistant as questions:
-// SOS ("I need help"), cancel, camera off, camera on, read it again and where am I. English, Arabic and French.
+// SOS ("I need help"), cancel, read it again and where am I. English, Arabic and French.
 //
 // A command must be (almost) the whole sentence, so "can you help me read this sign?" stays a question and
 // never starts an SOS by accident. Each SOS still waits 5 seconds and can be cancelled by voice.
 import type { Language } from '../shared/types.ts';
 
-export type Command = 'sos' | 'cancel' | 'cameraOff' | 'cameraOn' | 'repeat' | 'call' | 'battery' | 'internet' | 'time' | 'date' | 'examples' | 'slower' | 'faster' | 'where';
+export type Command = 'sos' | 'cancel' | 'repeat' | 'call' | 'battery' | 'internet' | 'time' | 'date' | 'examples' | 'slower' | 'faster' | 'where';
 
 // A plain phone call (not an emergency): "call Mom" / "اتصل بأحمد" / "appelle Marie". The last group is the name.
 const CALL_EN = /^(please )?call (.{1,40})$/;
@@ -27,13 +27,7 @@ const PATTERNS: [Command, RegExp][] = [
   ['cancel', /^(cancel|cancel it|stop|no|don't|never mind|nevermind|false alarm|i'm okay|i'm ok|im ok)$/],
   ['cancel', /^(إلغاء|الغاء|ألغي|الغي|لا|وقف|توقف|أنا بخير|انا بخير|ما في شي)$/],
   ['cancel', /^(annule|annuler|non|stop|arrête|ça va|fausse alerte)$/],
-  ['cameraOff', /^((turn |switch )?(the )?camera off|(turn|switch) off (the )?camera|(pause|stop|close) (the )?camera)( please)?$/],
-  ['cameraOff', /^((أطفئ|اطفئ|اطفي|سكّر|سكر|وقّف|وقف) الكاميرا|الكاميرا (off|مطفية))$/],
-  ['cameraOff', /^((éteins|eteins|coupe|arrête|ferme) la caméra|caméra off)$/],
-  ['cameraOn', /^((turn |switch )?(the )?camera on|(turn|switch) on (the )?camera|(start|resume|open) (the )?camera)( please)?$/],
-  ['cameraOn', /^((شغّل|شغل|افتح|ارجع شغل) الكاميرا|الكاميرا on)$/],
-  ['cameraOn', /^((allume|rallume|démarre|ouvre) la caméra|caméra on)$/],
-  ['repeat', /^(please )?(read it again|read that again|repeat|repeat it|repeat that|say it again|say that again|again|what did you say|one more time)( please)?$/],
+  ['repeat', /^(please )?(read it again|read that again|repeat|repeat (the |your |that |my )?(last |previous )?answer|repeat it|repeat that|say it again|say that again|again|what did you say|one more time)( please)?$/],
   ['repeat', /^(أعد|اعد|أعيد|اعيد|عيد|عيدها|كرر|كرّر|كررها|شو قلت|مرة ثانية)$/],
   ['repeat', /^(répète|répétez|repete|redis|redis-le|encore une fois|qu'est-ce que tu as dit)$/],
   // "What can I ask?": a few example questions, said out loud.
@@ -196,17 +190,13 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosSentNoNumber: "Help alert sent to your dashboard. No emergency number is saved, so I can't call.",
     sosFailedCalling: "I couldn't send the alert. Calling your emergency number now.",
     sosFailedNoNumber: "I couldn't send the alert and no emergency number is saved. Please call for help.",
-    cameraOff: "Camera off. I'm still listening. Say camera on to start it again.",
-    cameraOn: 'Camera on.',
-    cameraAlreadyOff: 'The camera is already off.',
-    cameraAlreadyOn: 'The camera is already on.',
-    cameraOffQuestion: 'The camera is off. Say camera on first.',
+    cameraOffQuestion: 'The camera is off.',
     nothingToRepeat: "There's no answer to repeat yet.",
     note: 'Message from your caregiver: {text}',
-    examples: 'You can ask: What is in front of me? What does this say? What colour is this? Is the way clear? Where are my keys? What did I ask earlier? You can also say: where am I, read it again, speak slower, camera off, what time is it, what is my battery, am I connected, or I need help.',
+    examples: 'You can ask: What is in front of me? What does this say? What colour is this? Is the way clear? Where are my keys? What did I ask earlier? You can also say: where am I, read it again, speak slower, what time is it, what is my battery, am I connected, or I need help.',
     slower: "Okay, I'll speak slower.", faster: "Okay, I'll speak faster.",
     slowest: "This is already the slowest I can speak.", fastest: "This is already the fastest I can speak.",
-    pausedLabel: 'Camera paused. Say "camera on" to start it again.',
+    pausedLabel: 'Camera paused.',
     sosLabel: 'Help alert: say "cancel" to stop it.',
     sosSentLabel: 'Help alert sent.',
     chooseContact: 'Choose emergency contact',
@@ -224,17 +214,13 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosSentNoNumber: 'أُرسل تنبيه المساعدة إلى لوحة المتابعة. لا يوجد رقم طوارئ محفوظ، لذلك لا يمكنني الاتصال.',
     sosFailedCalling: 'لم أستطع إرسال التنبيه. أتصل الآن برقم الطوارئ.',
     sosFailedNoNumber: 'لم أستطع إرسال التنبيه ولا يوجد رقم طوارئ محفوظ. اطلب المساعدة من فضلك.',
-    cameraOff: 'أُطفئت الكاميرا. ما زلت أستمع. قل شغّل الكاميرا لتشغيلها مجددًا.',
-    cameraOn: 'الكاميرا تعمل.',
-    cameraAlreadyOff: 'الكاميرا مطفأة أصلًا.',
-    cameraAlreadyOn: 'الكاميرا تعمل أصلًا.',
-    cameraOffQuestion: 'الكاميرا مطفأة. قل شغّل الكاميرا أولًا.',
+    cameraOffQuestion: 'الكاميرا مطفأة.',
     nothingToRepeat: 'لا توجد إجابة لإعادتها بعد.',
     note: 'رسالة من مرافقك: {text}',
-    examples: 'يمكنك أن تسأل: شو في قدامي؟ شو مكتوب هون؟ شو لون هيدا؟ هل الطريق فاضي؟ وين مفاتيحي؟ شو سألت قبل؟ ويمكنك أن تقول: وين أنا، عيد، احكي أبطأ، أطفئ الكاميرا، قديش الساعة، قديش البطارية، في انترنت، أو ساعدني.',
+    examples: 'يمكنك أن تسأل: شو في قدامي؟ شو مكتوب هون؟ شو لون هيدا؟ هل الطريق فاضي؟ وين مفاتيحي؟ شو سألت قبل؟ ويمكنك أن تقول: وين أنا، عيد، احكي أبطأ، قديش الساعة، قديش البطارية، في انترنت، أو ساعدني.',
     slower: 'حسنًا، سأتكلم أبطأ.', faster: 'حسنًا، سأتكلم أسرع.',
     slowest: 'هذه أبطأ سرعة لدي.', fastest: 'هذه أسرع سرعة لدي.',
-    pausedLabel: 'الكاميرا متوقفة. قل «شغّل الكاميرا» لتشغيلها.',
+    pausedLabel: 'الكاميرا متوقفة.',
     sosLabel: 'تنبيه مساعدة: قل «إلغاء» لإيقافه.',
     sosSentLabel: 'أُرسل تنبيه المساعدة.',
     chooseContact: 'اختر جهة اتصال للطوارئ',
@@ -252,17 +238,13 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosSentNoNumber: "Alerte d'aide envoyée au tableau de bord. Aucun numéro d'urgence n'est enregistré, je ne peux pas appeler.",
     sosFailedCalling: "Je n'ai pas pu envoyer l'alerte. J'appelle votre numéro d'urgence.",
     sosFailedNoNumber: "Je n'ai pas pu envoyer l'alerte et aucun numéro d'urgence n'est enregistré. Appelez à l'aide, s'il vous plaît.",
-    cameraOff: "Caméra éteinte. J'écoute toujours. Dites allume la caméra pour la rallumer.",
-    cameraOn: 'Caméra allumée.',
-    cameraAlreadyOff: 'La caméra est déjà éteinte.',
-    cameraAlreadyOn: 'La caméra est déjà allumée.',
-    cameraOffQuestion: "La caméra est éteinte. Dites d'abord allume la caméra.",
+    cameraOffQuestion: "La caméra est éteinte.",
     nothingToRepeat: "Il n'y a pas encore de réponse à répéter.",
     note: 'Message de votre aidant : {text}',
-    examples: "Vous pouvez demander : qu'est-ce qu'il y a devant moi ? Qu'est-ce qui est écrit ? De quelle couleur est ceci ? Le chemin est-il libre ? Où sont mes clés ? Qu'est-ce que j'ai demandé tout à l'heure ? Vous pouvez aussi dire : où suis-je, répète, parle plus lentement, éteins la caméra, quelle heure est-il, ma batterie, suis-je connecté, ou au secours.",
+    examples: "Vous pouvez demander : qu'est-ce qu'il y a devant moi ? Qu'est-ce qui est écrit ? De quelle couleur est ceci ? Le chemin est-il libre ? Où sont mes clés ? Qu'est-ce que j'ai demandé tout à l'heure ? Vous pouvez aussi dire : où suis-je, répète, parle plus lentement, quelle heure est-il, ma batterie, suis-je connecté, ou au secours.",
     slower: "D'accord, je vais parler plus lentement.", faster: "D'accord, je vais parler plus vite.",
     slowest: 'Je parle déjà le plus lentement possible.', fastest: 'Je parle déjà le plus vite possible.',
-    pausedLabel: 'Caméra en pause. Dites « allume la caméra » pour la rallumer.',
+    pausedLabel: 'Caméra en pause.',
     sosLabel: "Alerte d'aide : dites « annuler » pour l'arrêter.",
     sosSentLabel: "Alerte d'aide envoyée.",
     chooseContact: "Choisir le contact d'urgence",

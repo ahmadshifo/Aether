@@ -34,6 +34,9 @@ public final class ArDepthCapturer implements VideoCapturer {
     public interface Snapshot { void accept(Map<String, Object> value); }
     private static final String TAG = "AetherDepth";
     private static final long COLOR_TIMEOUT_MS = 5000;
+    // ARCore normally delivers its first colour frame well within this. If not, fall back to the
+    // ordinary camera quickly instead of keeping the user waiting for the full freeze timeout.
+    private static final long FIRST_COLOR_TIMEOUT_MS = 2000;
     private final Runnable ended;
     private final Runnable update = this::update;
     private Context context;
@@ -105,7 +108,7 @@ public final class ArDepthCapturer implements VideoCapturer {
                 lastDepth = lastDepthCheck = lastFrame = 0;
                 observer.onCapturerStarted(true);
                 thread.post(update);
-                thread.postDelayed(noColor, COLOR_TIMEOUT_MS);
+                thread.postDelayed(noColor, FIRST_COLOR_TIMEOUT_MS);
             } catch (Exception error) {
                 // Missing Play Services for AR, unsupported camera, and denied camera access
                 // return control to the normal WebRTC camera without creating a second owner.

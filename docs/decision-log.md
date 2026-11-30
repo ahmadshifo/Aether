@@ -182,3 +182,31 @@ Record the date, owner, affected services, reason, and approved new contract ver
   its questions and answers plus the captions, objects and read text of saved frames (Member 3's existing
   `GET /api/v1/frames` timeline). Gemini gets this as text only and must answer only from it; the frames it
   names become the answer's evidence (`web/ai-backend/app/history_answer.py`). No API or database change.
+
+## 2026-11-30 - Android microphone start fix and faster camera start (Member 2)
+
+- On the Galaxy A53 the local voice never heard a question: `AetherAudio.startCapture` was rejected with
+  "Unknown type: class kotlin.concurrent.ThreadsKt$thread$thread$1". The Kotlin function returned the
+  microphone Thread object, which Expo cannot send back to JavaScript. It now returns nothing (`Unit`); the
+  recording itself is unchanged (`mobile/native/modules/aether-audio/android/.../AetherAudioModule.kt`).
+- The Android microphone now records with `VOICE_RECOGNITION` instead of `VOICE_COMMUNICATION`. On the A53,
+  outside a phone call, `VOICE_COMMUNICATION` peaked around 0.002 RMS while speech detection starts at 0.015,
+  so questions were never detected. The acoustic echo canceller is still attached.
+- Speech detection (`mobile/native/src/voice/pcm.ts`) now adapts to the room: it learns the background level
+  and counts sound 3x above it as speech, between 0.004 and the old fixed 0.015. Quiet microphones (A53
+  speech about 0.006-0.0075) are heard; loud ones behave as before. Covered by `tests/pcm.test.mjs`.
+- The local voice service (`mobile/voice-service/app/speech_provider.py`) now lets a second request wait up
+  to `VOICE_WAIT_SECONDS` (20) instead of answering 429 at once; that 429 made the phone switch to its own
+  voice ("Local voice is unavailable").
+- Listening for questions now uses the phone's own speech recognition on iPhone and Android
+  (`expo-speech-recognition`), chosen by Mhmd for speed and reliability; speaking still uses the local voice
+  model. Local capture + local speech-to-text remain only for talking over an answer (barge-in), where system
+  dictation could stop playback. Privacy note: the phone's recognizer may send audio to Apple/Google unless
+  offline language packs are installed; nothing is stored by Aether (`mobile/native/src/voice/localVoice.ts`).
+- Camera start on Android was slow because the ARCore camera asked Play Services whether ARCore is
+  supported (up to 2.5 s) on every start, then waited up to 5 s for a first frame before falling back.
+  The ARCore check now runs once when the app starts and the answer is reused; a missing first frame
+  falls back to the ordinary camera after 2 s. The 5 s frozen-camera check is unchanged and obstacle
+  warnings stay on by default (`modules/aether-depth/android/.../AetherDepthModule.kt`, `ArDepthCapturer.java`).
+- Needs a new Android build. iOS is not affected. No API or database change.
+- Affects Member 1's app: needs Hassan's approval.

@@ -12,22 +12,24 @@ import * as Speech from 'expo-speech';
 const events = () => ({ start: jest.fn(), speechStart: jest.fn(), end: jest.fn(), error: jest.fn(), result: jest.fn() });
 beforeEach(() => { jest.clearAllMocks(); });
 
-test('old builds clearly fall back to device recognition', async () => {
+test('questions use device recognition without a fallback notice; old builds still fall back for speaking', async () => {
   const notice = jest.fn(), voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), null);
   const signal = new AbortController().signal;
   await voice.recognize('ar', events(), signal);
-  expect(notice).toHaveBeenCalledWith('ar');
   expect(recognize).toHaveBeenCalled();
+  expect(notice).not.toHaveBeenCalled();
   expect(await voice.speak('مرحبا', 'ar', 1, jest.fn(), signal)).toBeNull();
+  expect(notice).toHaveBeenCalledWith('ar');
   expect(nativeFetch).not.toHaveBeenCalled();
 });
 
-test('unreachable service falls back and a stopped request never starts device recognition', async () => {
+test('questions use device recognition even when the voice service is offline; a stopped request never starts it', async () => {
   const notice = jest.fn(), audio: any = { prepare: jest.fn(async () => true), stopCapture: jest.fn(async () => {}) };
   (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
   const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await voice.recognize('fr', events(), new AbortController().signal);
   expect(recognize).toHaveBeenCalledTimes(1);
+  expect(nativeFetch).not.toHaveBeenCalled();
   const aborted = new AbortController(); aborted.abort();
   const second = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await second.recognize('fr', events(), aborted.signal);
@@ -75,7 +77,8 @@ test('a stalled greeting falls back to device speech and releases the session to
 const utterances = { en: 'Where is the door?', ar: 'أين الباب؟', fr: 'Où est la porte ?' };
 const languagePairs = (['en', 'ar', 'fr'] as const).flatMap(ui =>
   (['en', 'ar', 'fr'] as const).map(spoken => [ui, spoken] as const));
-test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale capture events', async (uiLanguage, spokenLanguage) => {
+// Local capture and local speech-to-text now serve talking over an answer (barge-in).
+test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignores stale capture events', async (uiLanguage, spokenLanguage) => {
   const listeners = new Map<string, (value: unknown) => void>();
   let captureId = '';
   const audio: any = {
@@ -87,7 +90,7 @@ test.each(languagePairs)('interface %s recognizes spoken %s and ignores stale ca
     String(url).endsWith('health') ? { status: 'ready' } : { text: utterances[spokenLanguage], lang: spokenLanguage }),
     { headers: { 'content-type': 'application/json' } }));
   const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio), heard = events();
-  const stop = await voice.recognize(uiLanguage, heard, new AbortController().signal);
+  const stop = await voice.recognize(uiLanguage, heard, new AbortController().signal, { duringPlayback: true });
   const emit = listeners.get('audio')!;
   const pcm = encode64(new Uint8Array(3200));
   for (let i = 0; i < 160; i++) emit({ pcm, rms: .1, capture_id: 'old' });
@@ -141,7 +144,7 @@ test('stopping while the WAV body arrives prevents delayed playback', async () =
   expect(audio.play).not.toHaveBeenCalled();
 });
 
-test.each([false, true])('capture with no PCM cannot silently hang (duringPlayback=%s)', async duringPlayback => {
+test.each([true])('capture with no PCM cannot silently hang (duringPlayback=%s)', async duringPlayback => {
   jest.useFakeTimers();
   try {
     const audio: any = { prepare: jest.fn(async () => true), startCapture: jest.fn(async () => {}),
@@ -164,4 +167,35 @@ test.each([false, true])('capture with no PCM cannot silently hang (duringPlayba
     await stop();
     expect(jest.getTimerCount()).toBe(0);
   } finally { jest.useRealTimers(); }
+});
+
+test('a long answer starts speaking after its first sentence and plays the rest straight after', async () => {
+  const played: string[] = [], bodies: string[] = [];
+  const audio: any = {
+    addListener: jest.fn((name, fn) => ({ remove: jest.fn(), fn })),
+    stopPlayback: jest.fn(async () => {}),
+    play: jest.fn(async (wav: string) => { played.push(wav); return 'done'; }),
+  };
+  (nativeFetch as jest.Mock).mockImplementation(async (url, options) => {
+    bodies.push(JSON.parse(options.body).text);
+    return new Response(wav16([new Uint8Array(bodies.length * 2)]), { headers: { 'content-type': 'audio/wav' } });
+  });
+  const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio);
+  const text = 'There is a closed door about two meters ahead. A chair is on your left and a table is behind it.';
+  expect(await voice.speak(text, 'en', 1, jest.fn(), new AbortController().signal)).toBe('done');
+  expect(bodies).toEqual(['There is a closed door about two meters ahead.', 'A chair is on your left and a table is behind it.']);
+  expect(played).toHaveLength(2);
+});
+
+test('a short answer is spoken in one piece', async () => {
+  const bodies: string[] = [];
+  const audio: any = { addListener: jest.fn(() => ({ remove: jest.fn() })), stopPlayback: jest.fn(async () => {}),
+    play: jest.fn(async () => 'done') };
+  (nativeFetch as jest.Mock).mockImplementation(async (url, options) => {
+    bodies.push(JSON.parse(options.body).text);
+    return new Response(wav16([new Uint8Array(2)]), { headers: { 'content-type': 'audio/wav' } });
+  });
+  const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio);
+  expect(await voice.speak('A door. Ahead.', 'en', 1, jest.fn(), new AbortController().signal)).toBe('done');
+  expect(bodies).toEqual(['A door. Ahead.']);
 });

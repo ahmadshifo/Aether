@@ -253,7 +253,7 @@ MediaMTX on Windows Firewall's private network; do not disable the firewall.
    speaking. Check transcript, answer, spoken language and history on dashboard.
 4. While an answer speaks, say stop; also test read it again, slower/faster and
    vibration. Try a quiet room and a room with background noise.
-5. Test foreground Hey Aether, camera off/on, and stop session.
+5. Test foreground Hey Aether, then stop the session.
 6. Stop voice containers briefly; verify the translated phone fallback notice and
    device recognition/speech. Start them again, wait 60 seconds, and retry.
 7. Confirm phone voice audio is not in history storage; only question text/answers
@@ -297,7 +297,7 @@ recognition, especially Arabic or motion blur; verify important text independent
 4. Click Stop talking. Audio must stop. Start again to verify another call.
 5. On the phone tap End live voice. Also test saying Hang up, Raccroche or
    أوقف المكالمة. These stop the call, not the camera session.
-6. During a call test camera off/on by voice. Test SOS with a consenting test
+6. Test SOS with a consenting test
    contact and cancel its countdown before any real emergency call.
 7. Disconnect Wi-Fi briefly. Expect Failed/Ended and released mic; reconnect and
    click Start talking again. Calls do not resume automatically in the background.

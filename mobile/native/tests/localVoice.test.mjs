@@ -76,7 +76,8 @@ function harness(t, { pendingStt = false } = {}) {
     voice, signal, events, time, requests, counts, results, notices, errors, silence, speech,
     get listenerCount() { return [...listeners.values()].reduce((sum, group) => sum + group.size, 0); },
     get stt() { return requests.filter(request => request.url.includes('/stt?')); },
-    async start(options = {}) { stop = await voice.recognize('en', events, signal.signal, options); return stop; },
+    // Local capture now serves talking over an answer; questions go to the phone's recognizer.
+    async start(options = {}) { stop = await voice.recognize('en', events, signal.signal, { duringPlayback: true, ...options }); return stop; },
     emit(name, value) { for (const fn of listeners.get(name) ?? []) fn(value); },
     async feed(ms, rms) {
       assert.equal(ms % 100, 0);
@@ -89,7 +90,7 @@ function harness(t, { pendingStt = false } = {}) {
   };
 }
 
-for (const duringPlayback of [false, true]) test(`speech beginning at 17 seconds crosses the old deadline intact (duringPlayback=${duringPlayback})`, async t => {
+for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosses the old deadline intact (duringPlayback=${duringPlayback})`, async t => {
   const h = harness(t);
   await h.start({ duringPlayback });
   await h.feed(17000, 0);
@@ -107,35 +108,24 @@ for (const duringPlayback of [false, true]) test(`speech beginning at 17 seconds
   assert.equal(h.time.pending, 0);
 });
 
-test('healthy silence beyond two minutes keeps the session listening and accepts the next question', async t => {
-  const h = harness(t), answers = [], questions = [];
+test('a session listens for questions through the phone recognizer, not the local microphone', async t => {
+  const h = harness(t);
   const controller = new SessionController({
     preview: false, recognitionAvailable: true, streamingAvailable: false,
     uuid: () => crypto.randomUUID(), allowed: () => true,
     camera: async () => ({ release() {} }), recognition: h.voice.recognize,
     speak: async () => 'done', stopSpeech() {}, keepAwake() {},
     publish: () => ({ start: async () => {}, stop() {} }), register: async () => {},
-    ask: async request => { questions.push(request); return { question_id: request.question_id,
-      language: request.language, answer: 'The door is ahead.', uncertain: false, evidence_frame_ids: [] }; },
-    answer: answer => answers.push(answer),
+    ask: async request => ({ question_id: request.question_id, language: request.language,
+      answer: 'The door is ahead.', uncertain: false, evidence_frame_ids: [] }),
+    answer: () => {},
   });
   t.after(async () => { controller.stop(); await flush(); });
-  await controller.start('en');
-  await h.feed(121000, 0);
-  assert.equal(controller.getSnapshot().phase, 'listening');
-  assert.equal(controller.getSnapshot().voiceError, '');
-  assert.equal(h.counts.starts, 1);
-  assert.equal(h.stt.length, 0);
-  await h.feed(600, .1); await h.feed(1100, 0); await flush();
-  assert.equal(questions.length, 1);
-  assert.equal(questions[0].question, 'Where is the door?');
-  assert.equal(answers.length, 1);
-  assert.equal(answers[0].answer, 'The door is ahead.');
-  await h.time.advance(450);
-  assert.equal(controller.getSnapshot().phase, 'listening');
+  await controller.start('en'); await flush();
+  assert.ok(h.counts.device >= 1, 'the phone recognizer was started');
+  assert.equal(h.counts.starts, 0, 'the local microphone was not used for questions');
+  assert.deepEqual(h.notices, []);
   controller.stop(); await flush();
-  assert.equal(h.listenerCount, 0);
-  assert.equal(h.time.pending, 0);
 });
 
 test('continuous speech still reaches STT at its 15-second cap', async t => {
@@ -193,7 +183,7 @@ test('abort cancels an in-flight STT request without emitting a late result or f
   assert.equal(h.counts.device, 0);
 });
 
-for (const duringPlayback of [false, true]) test(`the five-second missing-PCM watchdog remains active (duringPlayback=${duringPlayback})`, async t => {
+for (const duringPlayback of [true]) test(`the five-second missing-PCM watchdog remains active (duringPlayback=${duringPlayback})`, async t => {
   const h = harness(t), stop = await h.start({ duringPlayback });
   await h.time.advance(4999);
   assert.equal(h.counts.stops, 0);
@@ -207,4 +197,14 @@ for (const duringPlayback of [false, true]) test(`the five-second missing-PCM wa
   }
   await stop();
   assert.equal(h.time.pending, 0);
+});
+
+test('questions use the phone speech recognizer on every platform, with no local capture or fallback notice', async t => {
+  const h = harness(t);
+  const stop = await h.voice.recognize('en', h.events, h.signal.signal);
+  assert.equal(h.counts.device, 1);
+  assert.equal(h.counts.starts, 0);
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.stt.length, 0);
+  await stop();
 });

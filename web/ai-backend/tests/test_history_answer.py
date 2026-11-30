@@ -50,7 +50,7 @@ class HistoryAnswerTests(unittest.TestCase):
 
     def test_questions_about_the_past_are_history(self):
         for question in ["What did I ask earlier?", "Where did I see my keys?", "what did you tell me about the door",
-                         "what did I see yesterday", "شو سألت اليوم", "وين حطيت المفتاح",
+                         "What was in front of me?", "what was infront", "what did I see yesterday", "شو سألت اليوم", "وين حطيت المفتاح",
                          "Qu'est-ce que j'ai demandé tout à l'heure ?", "Où ai-je vu mes clés ?"]:
             self.assertEqual(assistant.choose_mode(question), "history", question)
         for question, mode in [("What's in front of me?", "latest"), ("what did I just pass", "recent"),

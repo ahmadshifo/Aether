@@ -308,7 +308,7 @@ export class SessionController {
           if (!valid() || !['starting', 'listening', 'hearing'].includes(this.state.phase)) return;
           this.set({ transcript: text, phase: 'hearing' });
           if (!final) return;
-          // Spoken commands (SOS, cancel, camera off/on, read it again) are handled here, never sent as questions.
+          // Spoken commands (SOS, cancel, read it again) are handled here, never sent as questions.
           if (this.state.liveCall && /^(stop|end (?:live )?(?:voice|call)|hang up|أوقف المكالمة|انهاء المكالمة|أنهِ المكالمة|arrête|raccroche|terminer l'appel)[.!؟?]*$/i.test(text.trim())) { this.endLiveVoice(); return; }
           const command = detectCommand(text);
           if (command) { this.retries = 0; void this.command(command, text); return; }
@@ -363,7 +363,7 @@ export class SessionController {
     const q = ++this.questionGeneration, questionId = this.ports.uuid(), lang = this.language;
     const valid = () => this.valid(g) && q === this.questionGeneration && lang === this.language;
     const intent = distanceIntent(text);
-    this.set({ phase: 'processing', transcript: text, error: '', answer: undefined, depthMessage: undefined });
+    this.set({ phase: 'processing', transcript: text, error: '', depthMessage: undefined });
     const copy = depthCopy[lang];
     const local = async (reply: string) => {
       if (!valid()) return;
@@ -557,21 +557,10 @@ export class SessionController {
     }
     if (kind === 'repeat') {
       // Read it again: the last answer, word for word, without asking the server again.
-      if (this.state.depthMessage) await this.say(this.state.depthMessage);
-      else if (this.state.answer) await this.play(this.state.answer, true); else await this.say(copy.nothingToRepeat);
+      if (this.state.answer) await this.play(this.state.answer, true);
+      else await this.say(this.state.depthMessage ?? copy.nothingToRepeat);
       return;
     }
-    if (kind === 'cameraOff') {
-      if (this.state.cameraPaused) { await this.say(copy.cameraAlreadyOff); return; }
-      this.pauseCamera(g);
-      await this.say(copy.cameraOff);
-      return;
-    }
-    if (!this.state.cameraPaused) { await this.say(copy.cameraAlreadyOn); return; }
-    this.set({ cameraPaused: false });
-    if (this.state.id) void this.ports.cameraPaused?.(this.state.id, false).catch(() => {});
-    if (this.state.id) await this.openCamera(g, this.state.id);
-    await this.say(copy.cameraOn);
   }
 
   /**
@@ -598,7 +587,7 @@ export class SessionController {
     if (this.valid(g) && this.ports.allowed()) await this.ports.call(contact.number).catch(() => {});
   }
 
-  /** Camera off by voice: stops the camera and the stream, keeps the session and the microphone. */
+  /** Release the camera for the SOS flashlight: stops the camera and the stream, keeps the session and the microphone. */
   private pauseCamera(g: number) {
     if (!this.valid(g)) return;
     this.cameraGeneration++;

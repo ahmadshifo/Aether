@@ -37,7 +37,9 @@ class LocalVoice:
     def ready(self):
         if self.model is None:
             raise VoiceError("voice_unavailable", "Local voice model is downloading or unavailable.")
-        if not self.lock.acquire(blocking=False):
+        # One request runs at a time. A second one (e.g. a reply right after a greeting) waits its turn
+        # instead of failing at once; failing made the phone drop to its own, slower voice.
+        if not self.lock.acquire(timeout=float(os.getenv("VOICE_WAIT_SECONDS", "20"))):
             raise VoiceError("voice_busy", "Local voice is busy. Please try again.", 429)
 
     def tts(self, text, lang, speed):

@@ -21,18 +21,31 @@ export function wav16(chunks: Uint8Array[]): Uint8Array {
   return wav;
 }
 
+// Speech must be clearly louder than the room. The level adapts to each phone's microphone:
+// some (e.g. Galaxy A53) deliver normal speech around 0.006 RMS, others around 0.05.
+const SPEECH_MIN = 0.004, SPEECH_MAX = 0.015, ABOVE_NOISE = 3;
+
 export class UtteranceBuffer {
   private chunks: Uint8Array[] = [];
   private leading: Uint8Array[] = [];
   private samples = 0;
   private voiced = 0;
   private silence = 0;
+  // Background level, learned only from non-speech audio. Kept across utterances.
+  private noise = 0.001;
+  private get threshold() { return Math.min(SPEECH_MAX, Math.max(SPEECH_MIN, this.noise * ABOVE_NOISE)); }
   // Signal real speech before the final WAV/transcript is ready. A short noise
   // below the same 150 ms minimum used for transcription does not claim input.
   get hasSpeech() { return this.voiced >= 2400; }
   push(pcm: Uint8Array, rms: number): Uint8Array | null {
     const count = pcm.length / 2;
-    if (rms >= 0.015) {
+    const speech = rms >= this.threshold;
+    // Learn the room: fall fast when it gets quieter, rise fast on non-speech sound, and rise only
+    // very slowly during "speech", so a constant hum (fan, street) is learned within seconds while a
+    // real question of a few seconds barely moves the level.
+    if (rms < this.noise) this.noise += (rms - this.noise) * 0.2;
+    else this.noise += (rms - this.noise) * (speech ? 0.002 : 0.05);
+    if (speech) {
       if (!this.chunks.length) {
         this.chunks.push(...this.leading); this.samples = this.leading.reduce((sum, item) => sum + item.length / 2, 0);
         this.leading = [];
