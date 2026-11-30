@@ -48,10 +48,10 @@ private final class Payload: NSObject {}
     queue.suspend()
     for _ in 0..<200 {
       var retired: AudioConfigurationMonitor? = AudioConfigurationMonitor(engine: engine, queue: queue, center: center) { stale.increment() }
-      weak var releasedMonitor = retired
+      let monitorWasReleased = { [weak retired] in retired == nil }
       center.post(name: .AVAudioEngineConfigurationChange, object: engine)
       retired = nil
-      precondition(releasedMonitor == nil, "Observer must not form a retain cycle")
+      precondition(monitorWasReleased(), "Observer must not form a retain cycle")
     }
     let replacement = AudioConfigurationMonitor(engine: other, queue: queue, center: center) { current.increment() }
     center.post(name: .AVAudioEngineConfigurationChange, object: engine)
