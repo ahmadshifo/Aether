@@ -8,9 +8,11 @@ import { nativeFetch } from '../src/platform/network';
 import { encode64, wav16 } from '../src/voice/pcm';
 import { SpeechOwner } from '../src/voice/speech';
 import * as Speech from 'expo-speech';
+import { Platform } from 'react-native';
 
 const events = () => ({ start: jest.fn(), speechStart: jest.fn(), end: jest.fn(), error: jest.fn(), result: jest.fn() });
 beforeEach(() => { jest.clearAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); });
 
 test('questions use device recognition without a fallback notice; old builds still fall back for speaking', async () => {
   const notice = jest.fn(), voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), null);
@@ -23,7 +25,8 @@ test('questions use device recognition without a fallback notice; old builds sti
   expect(nativeFetch).not.toHaveBeenCalled();
 });
 
-test('questions use device recognition even when the voice service is offline; a stopped request never starts it', async () => {
+test('Android questions use device recognition even when the voice service is offline; a stopped request never starts it', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   const notice = jest.fn(), audio: any = { prepare: jest.fn(async () => true), stopCapture: jest.fn(async () => {}) };
   (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
   const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
@@ -118,6 +121,45 @@ test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignore
   expect(listeners.size).toBe(0);
   await stop();
   expect(audio.stopCapture).toHaveBeenCalledTimes(1);
+});
+
+test('iPhone: Arabic asked while the app is in English goes to the laptop model and comes back as Arabic', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const listeners = new Map<string, (value: unknown) => void>();
+  let captureId = '';
+  const audio: any = {
+    prepare: jest.fn(async () => true),
+    startCapture: jest.fn(async id => { captureId = id; }), stopCapture: jest.fn(async () => {}),
+    addListener: (name, fn) => { listeners.set(name, fn); return { remove: () => listeners.delete(name) }; },
+  };
+  (nativeFetch as jest.Mock).mockImplementation(async url => new Response(JSON.stringify(
+    String(url).endsWith('health') ? { status: 'ready' } : { text: 'شو في قدامي؟', lang: 'ar' }),
+    { headers: { 'content-type': 'application/json' } }));
+  const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio), heard = events();
+  const stop = await voice.recognize('en', heard, new AbortController().signal);
+  expect(recognize).not.toHaveBeenCalled();  // not Apple's one-language recognizer
+  const pcm = encode64(new Uint8Array(3200));
+  for (let i = 0; i < 4; i++) listeners.get('audio')!({ pcm, rms: .1, capture_id: captureId });
+  for (let i = 0; i < 11; i++) listeners.get('audio')!({ pcm, rms: 0, capture_id: captureId });
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  expect((nativeFetch as jest.Mock).mock.calls[1][0]).toBe('http://localhost:8002/api/v1/voice/stt?lang=auto');
+  expect(heard.result).toHaveBeenCalledWith('شو في قدامي؟', true, undefined, 'ar');
+  await stop();
+});
+
+test('iPhone: when the laptop voice is offline, the phone recognizer still hears the question', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const audio: any = { prepare: jest.fn(async () => true), stopCapture: jest.fn(async () => {}) };
+  (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
+  const notice = jest.fn(), voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
+  await voice.recognize('en', events(), new AbortController().signal);
+  expect(recognize).toHaveBeenCalledTimes(1);
+  expect(notice).toHaveBeenCalledWith('en');
+  // For the next minute it goes straight to the phone recognizer without waiting on the laptop.
+  (nativeFetch as jest.Mock).mockClear();
+  await voice.recognize('en', events(), new AbortController().signal);
+  expect(nativeFetch).not.toHaveBeenCalled();
+  expect(recognize).toHaveBeenCalledTimes(2);
 });
 
 test('an unavailable barge-in service never starts system dictation over playback', async () => {

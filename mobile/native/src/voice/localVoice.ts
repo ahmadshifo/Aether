@@ -114,13 +114,19 @@ export class LocalVoice {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
     } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true });
-    // Questions use the phone's own speech recognition on iPhone and Android: it is faster and
-    // tuned to each phone's microphone. Speaking still uses the local voice model (speak above).
-    if (!options.duringPlayback) return signal.aborted ? async () => {} : device();
+    // Android: questions use the phone's own recognizer (faster, and Android 14+ switches between
+    // English, Arabic and French by itself). iPhone's recognizer hears one language only, so Arabic
+    // spoken in English mode came out as wrong English words: on iPhone the laptop's speech model
+    // (lang=auto) hears the question and detects the language. If it is unreachable, the phone's
+    // recognizer takes over. Speaking always uses the local voice model (speak above).
+    if (!options.duringPlayback && Platform.OS !== 'ios') return signal.aborted ? async () => {} : device();
     // Talking over an answer keeps the local capture: system dictation can replace the iOS audio
     // session and stop the answer. If local barge-in is unavailable, leave playback alone; the
     // Stop button works.
-    if (!this.audio || Date.now() < this.unavailableUntil) return async () => {};
+    if (!this.audio || Date.now() < this.unavailableUntil) {
+      if (options.duringPlayback || signal.aborted) return async () => {};
+      return device();
+    }
     try {
       await this.request('health', { signal }, 3000);
       await this.prepare(signal);

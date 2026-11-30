@@ -250,3 +250,13 @@ Record the date, owner, affected services, reason, and approved new contract ver
 - Quiet "speech-timeout" errors and silent ends no longer count as failures, so listening is not paused after
   one answer (`mobile/native/src/session/controller.ts`).
 - Affects Member 1's app and streaming config: needs Hassan's approval. No database change.
+
+## 2026-11-30 - iPhone hears Arabic in English mode; Gemini backup request (Member 2)
+
+- iPhone questions now go to the laptop's speech model (`stt?lang=auto`), which detects English, Arabic or French
+  itself; Apple's recognizer listens in one language only, so Arabic in English mode came out as wrong English words.
+  If the laptop voice is unreachable the phone recognizer takes over (and is used for the next minute).
+  Android keeps its own recognizer. About 1 s slower per question on iPhone (`mobile/native/src/voice/localVoice.ts`).
+- A Gemini reply slower than 3.5 s gets one backup copy of the request; the first answer wins
+  (`GEMINI_HEDGE_SECONDS`, `web/ai-backend/app/vision_provider.py`). Slow answers use one extra request of quota.
+- iPhone part affects Member 1's app: needs Hassan's approval and a check on a real iPhone.

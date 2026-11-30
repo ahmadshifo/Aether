@@ -37,7 +37,7 @@ function clock(t) {
     },
   };
 }
-function harness(t, { pendingStt = false } = {}) {
+function harness(t, { pendingStt = false, os = 'ios' } = {}) {
   const time = clock(t), listeners = new Map(), requests = [], notices = [], errors = [], results = [];
   const counts = { starts: 0, stops: 0, ended: 0, device: 0 };
   let captureId;
@@ -51,7 +51,7 @@ function harness(t, { pendingStt = false } = {}) {
     },
   };
   const LocalVoice = createLocalVoice({
-    requireOptionalNativeModule: () => null, Platform: { OS: 'ios' }, PermissionsAndroid: {},
+    requireOptionalNativeModule: () => null, Platform: { OS: os }, PermissionsAndroid: {},
     boundedFetch,
     nativeFetch: async (url, options) => {
       requests.push({ url, options });
@@ -108,8 +108,8 @@ for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosse
   assert.equal(h.time.pending, 0);
 });
 
-test('a session listens for questions through the phone recognizer, not the local microphone', async t => {
-  const h = harness(t);
+test('on Android a session listens for questions through the phone recognizer, not the local microphone', async t => {
+  const h = harness(t, { os: 'android' });
   const controller = new SessionController({
     preview: false, recognitionAvailable: true, streamingAvailable: false,
     uuid: () => crypto.randomUUID(), allowed: () => true,
@@ -199,12 +199,22 @@ for (const duringPlayback of [true]) test(`the five-second missing-PCM watchdog 
   assert.equal(h.time.pending, 0);
 });
 
-test('questions use the phone speech recognizer on every platform, with no local capture or fallback notice', async t => {
-  const h = harness(t);
+test('Android questions use the phone speech recognizer, with no local capture or fallback notice', async t => {
+  const h = harness(t, { os: 'android' });
   const stop = await h.voice.recognize('en', h.events, h.signal.signal);
   assert.equal(h.counts.device, 1);
   assert.equal(h.counts.starts, 0);
   assert.deepEqual(h.notices, []);
   assert.equal(h.stt.length, 0);
+  await stop();
+});
+
+test('iPhone questions use the laptop speech model, which detects the spoken language itself', async t => {
+  const h = harness(t, { os: 'ios' });
+  const stop = await h.voice.recognize('en', h.events, h.signal.signal);
+  await flush();
+  assert.equal(h.counts.device, 0, "Apple's one-language recognizer is not used");
+  assert.equal(h.counts.starts, 1, 'the local microphone capture started');
+  assert.deepEqual(h.notices, []);
   await stop();
 });
