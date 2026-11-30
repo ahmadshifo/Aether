@@ -210,3 +210,14 @@ Record the date, owner, affected services, reason, and approved new contract ver
   warnings stay on by default (`modules/aether-depth/android/.../AetherDepthModule.kt`, `ArDepthCapturer.java`).
 - Needs a new Android build. iOS is not affected. No API or database change.
 - Affects Member 1's app: needs Hassan's approval.
+
+## 2026-11-30 - Caregiver call fails before joining on Android (Member 2)
+
+- The phone ended every caregiver call after about 11 s with "Live voice unavailable", before `/join`.
+  Cause: the 0.2 s call chime (6,400 bytes) was shorter than Android's streaming buffer (at least 8,192
+  bytes); a streamed AudioTrack only starts once its buffer is full, so the chime never played, its 8.2 s
+  playback timeout threw, and that error aborted the call.
+- `liveChime()` now plays 0.2 s of tone plus 0.4 s of silence and never lets a chime failure cancel the call
+  (`mobile/native/src/voice/liveVoice.ts`, test `tests/liveChime.native.test.tsx`). The Android player also
+  pads any sound shorter than its buffer with silence (`AetherAudioModule.kt`, needs a new Android build).
+- Affects Member 1's app: needs Hassan's approval. No API or database change.

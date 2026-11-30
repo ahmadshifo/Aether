@@ -127,7 +127,11 @@ export class LiveVoiceReceiver {
 
 export async function liveChime() {
   if(!memoryAudio) return;
-  const data=new Uint8Array(6400), view=new DataView(data.buffer);
+  // 0.2 s tone, then 0.4 s silence. Android only starts a streamed sound once its buffer is full, so the
+  // old 0.2 s chime never played; its 8 s timeout then cancelled the whole caregiver call.
+  const data=new Uint8Array(19200), view=new DataView(data.buffer);
   for(let i=0;i<3200;i++) view.setInt16(i*2,Math.sin(2*Math.PI*880*i/16000)*6000*Math.sin(Math.PI*i/3200),true);
-  await playWav(memoryAudio,wav16([data]),1,'live-chime');
+  // The chime is only a cue: a sound problem must never stop the caregiver from being heard.
+  try { await playWav(memoryAudio,wav16([data]),1,'live-chime'); }
+  catch { if (__DEV__) console.warn('Aether live voice: chime did not play'); }
 }

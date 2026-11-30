@@ -96,9 +96,10 @@ class AetherAudioModule : Module() {
           }
           require(sampleRate in 8000..48000 && size > 0)
           if (playGeneration.get() != generation) { promise.resolve("cancelled"); return@thread }
+          val bufferBytes = maxOf(8192, AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT))
           track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-            .setBufferSizeInBytes(maxOf(8192, AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)))
+            .setBufferSizeInBytes(bufferBytes)
             .setTransferMode(AudioTrack.MODE_STREAM).build()
           player = track
           track.playbackParams = PlaybackParams().setSpeed(rate.coerceIn(0.5, 1.55).toFloat())
@@ -109,6 +110,11 @@ class AetherAudioModule : Module() {
             val count = track.write(wav, start + written, minOf(4096, size - written), AudioTrack.WRITE_BLOCKING)
             if (count <= 0) throw IllegalStateException("audio_playback")
             written += count
+          }
+          // A streamed AudioTrack starts only once its buffer is full. Pad a sound shorter than the buffer
+          // with silence so it plays instead of waiting forever (this stalled the caregiver-call chime).
+          if (written < bufferBytes && playGeneration.get() == generation) {
+            track.write(ByteArray(bufferBytes - written), 0, bufferBytes - written, AudioTrack.WRITE_BLOCKING)
           }
           while (playGeneration.get() == generation && track.playbackHeadPosition < size / 2) Thread.sleep(30)
           promise.resolve(if (playGeneration.get() == generation) "done" else "cancelled")
