@@ -38,18 +38,21 @@ test('questions use device recognition even when the voice service is offline; a
 
 test('local WAV is played from memory and abort stops playback', async () => {
   let start: (value: unknown) => void = () => {}, finish: (value: string) => void = () => {};
+  let played: () => void = () => {};
+  const playbackStarted = new Promise<void>(resolve => { played = resolve; });
   const audio: any = { addListener: jest.fn((name, fn) => { start = fn; return { remove: jest.fn() }; }),
     stopPlayback: jest.fn(async () => { finish('cancelled'); }),
-    play: jest.fn((wav, rate, id) => new Promise(resolve => { finish = resolve; start({ playback_id: id }); })) };
+    play: jest.fn((wav, rate, id) => new Promise(resolve => { finish = resolve; start({ playback_id: id }); played(); })) };
   const wav = wav16([new Uint8Array(3200)]);
   (nativeFetch as jest.Mock).mockResolvedValue(new Response(wav, { headers: { 'content-type': 'audio/wav' } }));
   const voice = new LocalVoice('http://localhost:8002', jest.fn(), jest.fn(), audio);
   const signal = new AbortController(), started = jest.fn();
   const pending = voice.speak('hello', 'en', .8, started, signal.signal);
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-  expect(audio.play).toHaveBeenCalledWith(encode64(wav), .8, expect.any(String));
-  expect(started).toHaveBeenCalledTimes(1);
-  signal.abort();
+  try {
+    await playbackStarted;
+    expect(audio.play).toHaveBeenCalledWith(encode64(wav), .8, expect.any(String));
+    expect(started).toHaveBeenCalledTimes(1);
+  } finally { signal.abort(); }
   expect(await pending).toBe('cancelled');
   expect(audio.stopPlayback).toHaveBeenCalled();
 });

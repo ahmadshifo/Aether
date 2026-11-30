@@ -204,6 +204,50 @@ that initial capture. This does not prove the freeze is resolved: user acceptanc
 with proximity warnings both off and on, and after a caregiver call, remains
 pending. No app source is being edited during this acceptance run.
 
+## Build 20 native crash discovered after initial success
+
+The user reported successful operation followed by an unexpected exit. Four
+Aether-only iPhone crash reports (2026-11-29, 20:59:41, 21:00:13, 21:00:46 and
+21:01:28, Asia/Beirut) show the same `EXC_BAD_ACCESS / SIGSEGV` on `aether.audio`.
+The stack passes through Foundation copying `Any?` into the deferred configuration
+notification closure in `AetherAudioModule.definition()`. This is a native memory
+access crash, not a server-connection error. The initial successful playback and
+automated tests did not establish sustained device stability.
+
+Source correction: observe only the current engine, ignore the notification
+payload entirely, and enqueue an owned action through a cancellable monitor.
+Retired monitors are invalidated and removed before engine teardown; stale events
+cannot affect a replacement engine. Interruption callbacks copy only the numeric
+type/options before enqueueing, without carrying a `Notification` across queues.
+All engine mutations remain on the serial audio queue rather than the UI thread.
+
+The user initially requested no new build, then a revert of the prepared patch.
+Neither action changed the faulty handler in the installed build 20. On November
+30 the user authorized a replacement iPhone build including Mahdi's new commits.
+The correction is restored for that build. A native regression executable checks
+notification payload release before deferred delivery, audio-queue isolation,
+engine filtering, cancellation and 200 retired observers. It runs on the Mac
+builder in strict Swift 6 mode before the app is compiled. Device validation of
+the correction remains pending; do not report the crash as fixed on the phone
+until the corrected binary is installed and tested.
+
+## November 30 integration for the replacement build
+
+Mahdi's commits `d121c14`, `af9386d` and `780ad3e` are included unchanged. Normal
+questions now use the phone's selected-language speech recognizer; local Whisper
+remains for speech during answer playback. This changes the earlier guarantee of
+automatic EN/AR/FR recognition independent of interface language. System speech
+may use Apple/Google services depending on device support and installed languages.
+TTS stays local, with first-sentence playback while the remainder is synthesized.
+Mahdi also removed the camera-on/off voice commands, improved Android microphone
+and ARCore startup, and made caregiver calls survive a failed chime.
+
+The local integration passed 186 logic tests, 111 UI tests (15 suites), TypeScript
+and lint, plus the 17 affected assistant/history backend tests. A playback test
+now awaits the actual mocked playback-start event instead of assuming a fixed
+number of promise turns; cancellation assertions are preserved. Native compilation
+and the new notification lifetime regression are checked on the Mac builder.
+
 ## Phone acceptance after installing the updated binary
 
 1. Start a session and ask three different questions, moving the camera to a
@@ -211,10 +255,12 @@ pending. No app source is being edited during this acceptance run.
    about the current view; check its History evidence image too.
 2. Keep silent through a full answer in English, Arabic and French. Confirm its
    last sentence is heard. Saying Stop must not interrupt it; the Stop button must.
-3. Ask Arabic with English selected, then French with Arabic selected. The spoken
-   question should be recognized; the selected interface controls answer language.
-4. Exercise camera off/on, Stop session, background/reopen, SOS cancellation and
-   caregiver voice. Only intentional interruptions should cancel speech.
+3. Select English, Arabic and French in turn and ask in the selected language.
+   Cross-language recognition is no longer guaranteed with Mahdi's system-ASR
+   change; distinguish it from local automatic-language barge-in recognition.
+4. Exercise Stop session, background/reopen, SOS cancellation and caregiver voice.
+   Only intentional interruptions should cancel speech. Camera-on/off voice
+   commands were removed by Mahdi's included changes.
 5. Check MediaMTX logs for negotiated VP8 and absence of H.264 NALU errors. Check
    that image capture times advance without repeated RTSP reconnects.
 6. With nearby warnings on, test a stationary obstacle under two metres from a
