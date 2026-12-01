@@ -174,14 +174,17 @@ test('nearby warnings default on and their persisted switch is independent of vi
   await close();
 });
 
-test('a question after the greeting produces an answer, opens its full text, and stops from one control', async () => {
+test('a question after the greeting is answered aloud, its text is not shown, and it stops from one control', async () => {
   const { tree, close } = await setup('en', false, { wake: false, haptics: false, defaults: 2 });
   await press(tree, monoCopy.en.start);
   expect(mockQuestion).toBeDefined();
   await act(async () => mockQuestion!.result('Read the sign', true, .95));
   expect(Speech.speak).toHaveBeenCalledTimes(2);
   await press(tree, monoCopy.en.answer);
-  expect(JSON.stringify(tree.toJSON())).toContain('Synthetic server answer');
+  // The question and answer are never written on screen (spoken only); the answer can still be replayed.
+  expect(JSON.stringify(tree.toJSON())).not.toContain('Synthetic server answer');
+  expect(JSON.stringify(tree.toJSON())).not.toContain('Read the sign');
+  expect(tree.root.findAllByType(Button).some(item => item.props.label === monoCopy.en.replay)).toBe(true);
   await press(tree, monoCopy.en.close); await press(tree, monoCopy.en.stop);
   expect(mockRelease).toHaveBeenCalledTimes(1); await close();
 });

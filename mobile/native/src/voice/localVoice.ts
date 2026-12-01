@@ -148,12 +148,10 @@ export class LocalVoice {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
     } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true });
-    // Android: questions use the phone's own recognizer (faster, and Android 14+ switches between
-    // English, Arabic and French by itself). iPhone's recognizer hears one language only, so Arabic
-    // spoken in English mode came out as wrong English words: on iPhone the laptop's speech model
-    // (lang=auto) hears the question and detects the language. If it is unreachable, the phone's
-    // recognizer takes over. Speaking always uses the local voice model (speak above).
-    if (!options.duringPlayback && Platform.OS !== 'ios') return signal.aborted ? async () => {} : device();
+    // Questions on every phone (iPhone and Android) are heard by the laptop's Whisper speech model
+    // (lang=auto), which detects English, Arabic or French by itself. Asked for Android too on
+    // 2026-12-01, so both phones behave the same. If the laptop voice is unreachable, the phone's own
+    // recognizer takes over below. Speaking always uses the local voice model (speak above).
     // Talking over an answer keeps the local capture: system dictation can replace the iOS audio
     // session and stop the answer. If local barge-in is unavailable, leave playback alone; the
     // Stop button works.

@@ -250,3 +250,13 @@ def test_capture_worker_passes_decoded_frames_and_closes_capture(image):
     assert control.send.call_args_list[0].args[0] == ("opened", True)
     frames.put_nowait.assert_called_once()
     capture.release.assert_called_once()
+
+
+def test_open_deadline_leaves_room_for_the_capture_process_to_start():
+    # The deadline covers starting a new Python process (spawn imports PyAV/OpenCV) plus the RTSP open.
+    # On Windows that measured 3.9-5 s, so a 5 s limit killed the reader in a loop and no picture reached memory.
+    assert StreamSettings().open_timeout_seconds >= 15
+    import os
+    from unittest.mock import patch
+    with patch.dict(os.environ, {}, clear=False), patch("processing.live_settings.values_from_env", return_value={}):
+        assert StreamSettings.from_env().open_timeout_seconds >= 15

@@ -100,7 +100,9 @@ class AetherAudioModule : Module() {
           require(sampleRate in 8000..48000 && size > 0)
           if (playGeneration.get() != generation) { promise.resolve("cancelled"); return@thread }
           val bufferBytes = maxOf(8192, AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT))
-          track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+          // Answers play as assistant audio: the media volume and the loudspeaker. VOICE_COMMUNICATION used the call
+          // volume, which on the Galaxy A53's loudspeaker was 1 of 15, so answers were too quiet.
+          track = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(bufferBytes)
             .setTransferMode(AudioTrack.MODE_STREAM).build()

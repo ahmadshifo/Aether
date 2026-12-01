@@ -39,7 +39,7 @@ class StreamSettings:
     # Reuse the team's existing variable instead of adding a competing host/template.
     url_template: str = field(default="rtsp://localhost:8554/live/SESSION_ID", repr=False)
     transport: str = "tcp"
-    open_timeout_seconds: float = 5
+    open_timeout_seconds: float = 20  # starting the capture process + RTSP open took 3.9-5 s on Windows
     read_timeout_seconds: float = 10
     reconnect_initial_seconds: float = 1
     reconnect_max_seconds: float = 15
@@ -94,7 +94,7 @@ class StreamSettings:
         env = values_from_env()
         try:
             return cls(env.get("RTSP_STREAM_URL", cls.__dataclass_fields__["url_template"].default),
-                env.get("MEDIA_RTSP_TRANSPORT", "tcp"), float(env.get("LIVE_OPEN_TIMEOUT_SECONDS", "5")),
+                env.get("MEDIA_RTSP_TRANSPORT", "tcp"), float(env.get("LIVE_OPEN_TIMEOUT_SECONDS", "20")),
                 float(env.get("LIVE_READ_TIMEOUT_SECONDS", "10")), float(env.get("LIVE_RECONNECT_INITIAL_SECONDS", "1")),
                 float(env.get("LIVE_RECONNECT_MAX_SECONDS", "15")), int(env.get("LIVE_MAX_RECONNECT_ATTEMPTS", "8")))
         except Exception:

@@ -122,7 +122,8 @@ export default function LiveStream({ sessionId = null, aspect = '16x9', full = f
       {playing && (
         <span className="stage-chip chip-tl"><LiveDot />LIVE {clock}</span>
       )}
-      {full && <span className="stage-chip chip-tr">MIC ON</span>}
+      {/* Only while the phone's stream is playing: with no phone, the mic is not on. */}
+      {full && playing && <span className="stage-chip chip-tr">MIC ON</span>}
       {full && <span className="stage-chip stage-chip-plain chip-br">Faces are never identified</span>}
     </div>
   );

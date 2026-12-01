@@ -5,6 +5,7 @@ import { safetyClient } from '../services/safetyClient.js';
 import { DynamicButton, HoldToConfirm, Segmented } from '../components/ui/index.js';
 import { Avatar, Icon, PageHeader, formatDate } from '../components/ui.jsx';
 import { useQuestions } from '../components/useBackend.js';
+import { useLiveSessionId } from '../components/useLiveSessionId.js';
 import { assistantClient } from '../services/assistantClient.js';
 
 const THEMES = [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
@@ -73,6 +74,7 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
   const [error, setError] = useState('');
   const changed = name.trim() !== user.name;
   const history = useQuestions();
+  const liveId = useLiveSessionId();  // the phone's live session, or null when it isn't streaming
   const [cleared, setCleared] = useState(null); // number deleted by the last clear
   const [clearError, setClearError] = useState('');
   const [clearKey, setClearKey] = useState(0);
@@ -125,7 +127,10 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
             {`${user.email} · member since ${formatDate(user.created_at)}`}
           </p>
         </div>
-        <span className="pill pill-ok"><span className="dot" />Watching 1 session</span>
+        {/* The phone's real state, not a fixed label: "streaming" only while a session is live. */}
+        {liveId
+          ? <span className="pill pill-ok"><span className="dot" />Phone streaming</span>
+          : <span className="pill"><span className="dot" />Phone not streaming</span>}
       </section>
 
       <div className="grid grid-profile">

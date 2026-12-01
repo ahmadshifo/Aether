@@ -55,6 +55,9 @@ export const safetyClient = {
     return (await request('/api/v1/device')).device;
   },
 
-  // Messages sent to the phone in the last 24 hours, newest first, with read_at once read aloud.
-
+  // Today's summary in the caregiver's time zone. Removed by mistake when caregiver notes became voice calls.
+  // GET /api/v1/summary. Used by DailySummary.jsx.
+  summary() {
+    return request(`/api/v1/summary?tz_offset=${new Date().getTimezoneOffset()}`);
+  },
 };

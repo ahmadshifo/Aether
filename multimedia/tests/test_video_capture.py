@@ -21,7 +21,7 @@ def test_resolution_changes_and_still_scenes_are_decoded_with_new_timestamps():
     container = Mock(streams=SimpleNamespace(video=[SimpleNamespace(thread_type=None)]), demux=Mock(return_value=iter(_packets(frames))))
     with patch("av.open", return_value=container) as opened:
         capture = VideoCapture("rtsp://private", StreamSettings())
-    assert opened.call_args.kwargs == {"options": {"rtsp_transport": "tcp"}, "timeout": (5, 10)}
+    assert opened.call_args.kwargs == {"options": {"rtsp_transport": "tcp"}, "timeout": (20, 10)}
     assert [capture.read()[1].shape for _ in range(4)] == [(320, 240, 3), (640, 480, 3), (640, 480, 3), (1280, 720, 3)]
     frames[1].to_ndarray.assert_not_called()  # retransmission is not a new picture
     assert capture.read() == (False, None)

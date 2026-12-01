@@ -46,7 +46,7 @@ def test_environment_example():
         "OCR_SERVICE_URL",
         "DATABASE_URL",
         "FRAME_STORAGE_PATH",
-        "MULTIMEDIA_API_PORT",
+        "API_PORT",  # the port api/settings.py really reads (MULTIMEDIA_API_PORT was never read)
         "FRAME_RETENTION_HOURS",
         "RTSP_STREAM_URL",
     ]

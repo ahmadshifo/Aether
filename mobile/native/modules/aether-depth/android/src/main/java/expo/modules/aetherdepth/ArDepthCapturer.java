@@ -38,6 +38,9 @@ public final class ArDepthCapturer implements VideoCapturer {
     // ARCore normally delivers its first colour frame well within this. If not, fall back to the
     // ordinary camera quickly instead of keeping the user waiting for the full freeze timeout.
     private static final long FIRST_COLOR_TIMEOUT_MS = 2000;
+    // Time between camera updates. 66 ms capped the video at about 15 frames a second (13 measured on the
+    // laptop), which looked laggy; ARCore delivers 30, so check every 33 ms. Depth is still sampled every 100 ms.
+    static final long FRAME_INTERVAL_MS = 33;
     private final Runnable ended;
     private final Runnable update = this::update;
     private Context context;
@@ -189,7 +192,7 @@ public final class ArDepthCapturer implements VideoCapturer {
                     // The first RGB frame may arrive after tracking starts.
                 }
             }
-            handler.postAtTime(update, start + 66);
+            handler.postAtTime(update, start + FRAME_INTERVAL_MS);
         } catch (Exception error) {
             Log.w(TAG, "AR camera capture interrupted", error);
             fail();

@@ -51,7 +51,9 @@ function harness(t, { pendingStt = false, os = 'ios' } = {}) {
     },
   };
   const LocalVoice = createLocalVoice({
-    requireOptionalNativeModule: () => null, Platform: { OS: os }, PermissionsAndroid: {},
+    requireOptionalNativeModule: () => null, Platform: { OS: os },
+    // Android's microphone permission, already granted (questions now use local capture on Android too).
+    PermissionsAndroid: { PERMISSIONS: { RECORD_AUDIO: 'mic' }, RESULTS: { GRANTED: 'granted' }, check: async () => true, request: async () => 'granted' },
     boundedFetch,
     nativeFetch: async (url, options) => {
       requests.push({ url, options });
@@ -108,7 +110,7 @@ for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosse
   assert.equal(h.time.pending, 0);
 });
 
-test('on Android a session listens for questions through the phone recognizer, not the local microphone', async t => {
+test('on Android a session listens for questions through the laptop Whisper model, like iPhone', async t => {
   const h = harness(t, { os: 'android' });
   const controller = new SessionController({
     preview: false, recognitionAvailable: true, streamingAvailable: false,
@@ -122,8 +124,8 @@ test('on Android a session listens for questions through the phone recognizer, n
   });
   t.after(async () => { controller.stop(); await flush(); });
   await controller.start('en'); await flush();
-  assert.ok(h.counts.device >= 1, 'the phone recognizer was started');
-  assert.equal(h.counts.starts, 0, 'the local microphone was not used for questions');
+  assert.equal(h.counts.device, 0, 'the phone recognizer is not used while the laptop voice works');
+  assert.ok(h.counts.starts >= 1, 'the local microphone captures the question for the laptop model');
   assert.deepEqual(h.notices, []);
   controller.stop(); await flush();
 });
@@ -199,13 +201,13 @@ for (const duringPlayback of [true]) test(`the five-second missing-PCM watchdog 
   assert.equal(h.time.pending, 0);
 });
 
-test('Android questions use the phone speech recognizer, with no local capture or fallback notice', async t => {
+test('Android questions use the laptop speech model too (asked 2026-12-01), with no fallback notice', async t => {
   const h = harness(t, { os: 'android' });
   const stop = await h.voice.recognize('en', h.events, h.signal.signal);
-  assert.equal(h.counts.device, 1);
-  assert.equal(h.counts.starts, 0);
+  await flush();
+  assert.equal(h.counts.device, 0);
+  assert.equal(h.counts.starts, 1);
   assert.deepEqual(h.notices, []);
-  assert.equal(h.stt.length, 0);
   await stop();
 });
 

@@ -36,6 +36,7 @@ export function QuestionDeck({ questions, selected, onSelect, hint }: { question
       // Nearer cards sit on top. Android orders overlapping views by elevation, iOS by zIndex: set both.
       const order = questions.length - Math.abs(selected - index);
       const ink = chosen ? colors.onTactile : colors.ink;
+      const edge = !chosen && (index > selected) !== rtl ? 'flex-end' as const : 'flex-start' as const;
       return <Animated.View key={question} style={{
         position: 'absolute', top: 20, [rtl ? 'right' : 'left']: index * step, width: cardWidth, height: cardHeight,
         zIndex: chosen ? 20 : order, elevation: chosen ? 10 : order,
@@ -53,12 +54,14 @@ export function QuestionDeck({ questions, selected, onSelect, hint }: { question
             opacity: pressed ? 0.9 : 1,
             ...(Platform.OS === 'ios' ? { shadowColor: '#000', shadowOpacity: chosen ? 0.18 : 0.07, shadowRadius: chosen ? 14 : 6, shadowOffset: { width: 0, height: chosen ? 8 : 3 } } : {}),
           })}>
-          {/* The number and icon sit at the leading edge, the part of each card that stays visible in the stack. */}
-          <T variant="label" style={{ color: chosen ? colors.onTactile : colors.muted, letterSpacing: 1 }}>{String(index + 1).padStart(2, '0')}</T>
-          <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? colors.ink2 : colors.inset, alignSelf: rtl ? 'flex-end' : 'flex-start' }}>
+          {/* The number and icon sit on the edge that stays visible in the stack: cards after the chosen one show
+              their far edge, cards before it their near edge (mirrored in Arabic). Only the chosen card shows its
+              question; the others would show cut-off words. Screen readers still hear every question. */}
+          <T variant="label" style={{ color: chosen ? colors.onTactile : colors.muted, letterSpacing: 1, alignSelf: edge }}>{String(index + 1).padStart(2, '0')}</T>
+          <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? colors.ink2 : colors.inset, alignSelf: edge }}>
             <Icon name={ICONS[index % ICONS.length]} size={20} color={chosen ? colors.onTactile : colors.ink} />
           </View>
-          <T numberOfLines={4} style={{ marginTop: 'auto', color: ink, fontSize: 14, lineHeight: rtl ? 24 : 19, fontWeight: '600' }}>{question}</T>
+          {chosen && <T numberOfLines={4} style={{ marginTop: 'auto', color: ink, fontSize: 14, lineHeight: rtl ? 24 : 19, fontWeight: '600' }}>{question}</T>}
         </Pressable>
       </Animated.View>;
     })}

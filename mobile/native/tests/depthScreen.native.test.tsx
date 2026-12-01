@@ -24,10 +24,10 @@ test.each(['en', 'ar', 'fr'] as const)('camera warning, local answer, and depth 
   try {
     await act(async () => { tree = renderer.create(screen(state)); });
     expect(JSON.stringify(tree.toJSON())).toContain(d.near);
-    expect(JSON.stringify(tree.toJSON())).toContain(distance);
+    expect(JSON.stringify(tree.toJSON())).not.toContain(distance);  // answers are spoken, never written on screen
     const answerButton = tree.root.findAllByType(Button).find(b => b.props.label === copies(language).m.answer)!;
     await act(async () => answerButton.props.onPress());
-    expect(tree.root.findByType(Sheet).findAll(node => node.props.children === distance).length).toBeGreaterThan(0);
+    expect(tree.root.findByType(Sheet).findAll(node => node.props.children === distance)).toHaveLength(0);
     await act(async () => tree.update(screen({ ...state, depthState: 'waiting', depthMessage: undefined })));
     expect(JSON.stringify(tree.toJSON())).toContain(d.aim);
     expect(JSON.stringify(tree.toJSON())).not.toContain(d.near);

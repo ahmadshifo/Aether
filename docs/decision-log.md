@@ -319,3 +319,57 @@ Record the date, owner, affected services, reason, and approved new contract ver
 - Bottom bars unchanged: Android keeps ClassicBottomBar with the raised face; iPhone keeps GlassBottomBar with
   the face inside, its fallback and Reduce Transparency support. Web dashboard untouched.
 - Presentation only; uses the existing theme tokens (light and dark) and handlers. Needs Hassan's approval.
+
+## 2026-12-01 - Fix: live reader killed while still starting (Member 2, multimedia change)
+
+- Found while testing on the A53: the live reader kept reconnecting every 3-4 s, so no fresh picture reached
+  memory and camera questions answered "I can't see anything". The 5 s `LIVE_OPEN_TIMEOUT_SECONDS` covered
+  starting a new Python process (spawn imports PyAV/OpenCV) plus the RTSP open; measured 3.9-5+ s on Windows,
+  so the reader was killed at 5.0 s in a loop.
+- Raised to 20 s (code default, `.env.example`, local `api/.env`); the 10 s read deadline still catches a dead
+  stream. Test added. After the change the reader stayed connected and frames were saved. 881 tests pass.
+- Also fixed on the dashboard (Member 2): Today card error (`safetyClient.summary` deleted by mistake in 1d4fcc2),
+  "MIC ON" shown with no phone, Profile's hardcoded "Watching 1 session".
+- Multimedia code (Member 3): needs ahmadshifo's approval.
+
+## 2026-12-01 - Spoken answers too quiet (Member 2; Android part needs Hassan)
+
+- The laptop voice's WAVs peak at only -10 to -12 dBFS. The backend voice proxy (`web/ai-backend/app/voice.py`,
+  `louder()`) now turns tts/synthesize WAVs up to a -1 dBFS peak (at most 4x, so near-silence stays quiet):
+  about 11 dB louder. Test: `tests/test_voice_loudness.py`.
+- Second cause, not changed: Android plays answers with USAGE_VOICE_COMMUNICATION, i.e. the phone's CALL volume
+  (on the A53 the call volume on the loudspeaker was 1/15 while media was 9/15). Proposed for Hassan:
+  `AetherAudioModule.kt` play() -> USAGE_ASSISTANT (media volume, loudspeaker), then a new APK build.
+  Until then: press volume-up while an answer is playing to raise the call volume.
+
+## 2026-12-01 - Android: louder answers and smoother camera (Member 2, approved by Hassan)
+
+- `modules/aether-audio/.../AetherAudioModule.kt`: answers play with USAGE_ASSISTANT (media volume, loudspeaker)
+  instead of USAGE_VOICE_COMMUNICATION (call volume, 1/15 on the A53 loudspeaker). Caregiver calls unchanged.
+- `modules/aether-depth/.../ArDepthCapturer.java`: the ARCore camera loop waited 66 ms between frames, capping
+  video at about 15 fps (13 measured), which looked laggy. Now 33 ms (FRAME_INTERVAL_MS), so up to 30 fps.
+  Depth still sampled every 100 ms. Both need a new APK build.
+
+## 2026-12-01 - Phone: question and answer text not shown on the Assistant screen (Member 2, Mhmd's request)
+
+- The Assistant screen no longer writes the question or the answer (the bottom answer panel and the text in the
+  details sheet are removed). Answers are still spoken, can be replayed from the details sheet, and stay in History.
+- JavaScript only (no new build). Affects Member 1's app: Hassan's approval.
+
+## 2026-12-01 - Android questions use the laptop Whisper model too (Member 2, Mhmd's request)
+
+- `mobile/native/src/voice/localVoice.ts`: questions on Android now go to the laptop speech model
+  (`/api/v1/voice/stt?lang=auto`, Whisper) like on iPhone, instead of the phone's recognizer. Whisper detects
+  English, Arabic or French by itself. If the laptop voice is unreachable, the phone recognizer still takes over
+  with the notice. Trade-off: about 6 s per sentence on this laptop (measured), slower than the phone recognizer.
+- JavaScript only. Affects Member 1's app: Hassan's approval.
+
+## 2026-12-01 - Removed unused settings (Member 2; multimedia part needs ahmadshifo)
+
+- AI backend (`.env.example` and local `.env`): removed `OPENAI_API_KEY`, `OPENAI_VISION_MODEL` and
+  `OCR_DEFAULT_LANGUAGE`; the backend never read them (answers use Gemini only). The comment now says
+  `AI_PROVIDER` is gemini.
+- Multimedia (`api/.env.example`, local `api/.env`, `tests/test_setup.py`): removed `MULTIMEDIA_API_HOST` and
+  `MULTIMEDIA_API_PORT`; nothing read them (`api/settings.py` reads `API_HOST`/`API_PORT`).
+- Kept on purpose: multimedia's OpenAI settings. Its embedding model (`text-embedding-3-small`, not a chat
+  model) is the only way to turn on search by meaning; empty key = off, as today.

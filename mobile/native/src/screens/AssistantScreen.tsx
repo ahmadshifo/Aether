@@ -14,7 +14,7 @@ import { assistantLayout } from './assistantLayout';
 import { commandCopy } from '../voice/commands';
 
 // The assistant page while a session runs: camera, status, answer, Stop. Rendered by Account.tsx.
-export function AssistantScreen({ media, controller, camera, caps, prompt, start, back, changeLanguage, backRef, voiceNotice }: {
+export function AssistantScreen({ media, controller, camera, caps, prompt: _prompt, start, back, changeLanguage, backRef, voiceNotice }: {
   media: SessionState; controller: SessionController; camera: GoCamera;
   caps: { go: boolean; webrtc: boolean; recognition: boolean }; prompt: number | null;
   start(): void; back(): void; changeLanguage(language: Language): void;
@@ -35,8 +35,6 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
   const errorText = (code: string) => n[code as keyof typeof n] as string || n.error;
   const localDistance = media.depthMessage;
   const answer = localDistance ? undefined : media.answer;
-  const excerpt = localDistance || answer?.answer || media.transcript || (prompt !== null ? `${m.questions[prompt]} ${m.say}` : '');
-  const answerLabel = localDistance ? d.title : n.serverAnswer;
   const depthStatus = media.depthState === 'waiting' ? d.aim : media.depthState === 'unavailable' ? d.unavailable :
     media.depthState === 'near' ? d.near : media.depthState === 'measuring' ? d.measuring : '';
   return <View testID="assistant-screen" style={{ flex: 1, backgroundColor: colors.bg }} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
@@ -70,10 +68,7 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
         {!!errors.length && <Pressable accessibilityRole="button" accessibilityLabel={errorText(errors[0])} accessibilityHint={n.details} onPress={() => setDetails(true)} style={{ padding: 12, backgroundColor: colors.dangerBg, borderRadius: 10 }}><T numberOfLines={2} style={{ color: colors.danger }}>{errorText(errors[0])}</T></Pressable>}
         {media.active && media.camera && (media.transport === 'failed' || media.registry === 'failed') && <Button label={h.retryStream} onPress={() => controller.retryStream()} />}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={excerpt ? `${answerLabel}. ${excerpt}` : answerLabel} accessibilityHint={n.details} onPress={() => setDetails(true)} style={{ position: 'absolute', bottom: 12, left: insets.left + 12, right: insets.right + 12, borderRadius: 10, padding: 12, gap: 4, backgroundColor: '#141414E8' }}>
-        <T variant="small" style={{ color: '#D0D0D0' }}>{answerLabel}{answer?.uncertain ? ` · ${n.uncertain}` : ''}</T>
-        {!!excerpt && <T numberOfLines={dimensions.fontScale > 1.5 ? 1 : 2} language={answer?.language ?? language} style={{ color: 'white' }}>{excerpt}</T>}
-      </Pressable>
+      {/* The question and answer are not written on screen (asked 2026-12-01): they are spoken, and kept in History. */}
     </View>
     <ScrollView testID="session-controls" style={{ height: layout.controls, flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: 8, paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 12, paddingRight: insets.right + 12 }}>
       <Row style={{ flexWrap: 'nowrap', alignItems: 'stretch' }}>
@@ -86,10 +81,8 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
       {answer?.uncertain && <Notice>{n.uncertain}</Notice>}
       {!!answer?.evidenceFrameIds?.length && <T variant="small">{n.evidence}: {answer.evidenceFrameIds.length}</T>}
       {media.active && !!depthStatus && depthStatus !== localDistance && <T variant="small">{depthStatus}</T>}
-      {prompt !== null && <Card><T>{m.questions[prompt]}</T><T variant="small">{m.say}</T></Card>}
-      {!!media.transcript && <Card><T variant="label">{m.transcript}</T><T>{media.transcript}</T></Card>}
-      {localDistance && <Card><T variant="heading">{d.title}</T><T>{localDistance}</T></Card>}
-      {answer && <Reveal key={answer.id}><Card><T variant="heading">{m.answer}</T><T language={answer.language}>{answer.answer}</T><Cassette onReplay={() => { void controller.replay(answer); }} /></Card></Reveal>}
+      {/* No question or answer text here either; the answer can still be replayed aloud. */}
+      {answer && <Reveal key={answer.id}><Card><T variant="heading">{m.answer}</T><Cassette onReplay={() => { void controller.replay(answer); }} /></Card></Reveal>}
       {media.phase === 'speaking' && <Button label={n.stopSpeech} onPress={() => controller.stopPlayback()} />}
       {(!caps.recognition || !caps.webrtc) && <Notice>{n.native_required}</Notice>}
       {caps.go && __DEV__ && media.active && <Card><Field label={n.typedLabel} value={typed} onChangeText={setTyped} /><Button label={n.typedQuestionAction} disabled={!typed.trim() || ['greeting', 'speaking', 'processing', 'paused'].includes(media.phase)} onPress={() => { void controller.typedQuestion(typed); setTyped(''); }} /></Card>}

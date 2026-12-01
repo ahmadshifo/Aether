@@ -25,14 +25,15 @@ test('questions use device recognition without a fallback notice; old builds sti
   expect(nativeFetch).not.toHaveBeenCalled();
 });
 
-test('Android questions use device recognition even when the voice service is offline; a stopped request never starts it', async () => {
+test('Android: when the laptop voice is offline the phone recognizer takes over with a notice; a stopped request never starts it', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   const notice = jest.fn(), audio: any = { prepare: jest.fn(async () => true), stopCapture: jest.fn(async () => {}) };
   (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
   const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await voice.recognize('fr', events(), new AbortController().signal);
+  expect(nativeFetch).toHaveBeenCalled();  // the laptop voice is tried first
   expect(recognize).toHaveBeenCalledTimes(1);
-  expect(nativeFetch).not.toHaveBeenCalled();
+  expect(notice).toHaveBeenCalledWith('fr');
   const aborted = new AbortController(); aborted.abort();
   const second = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await second.recognize('fr', events(), aborted.signal);
