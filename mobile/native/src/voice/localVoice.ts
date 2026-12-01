@@ -104,8 +104,11 @@ export class LocalVoice {
       return wav;
     };
     try {
-      // A long answer starts playing after its first sentence; the rest is made while that plays.
-      const [first, rest] = splitForSpeech(text);
+      // iOS can stall when its duplex graph hands off between sentence clips
+      // while barge-in capture is restarting. The server already joins its own
+      // synthesis chunks, so keep one native playback for the complete answer.
+      // Android retains first-sentence playback while the rest is synthesized.
+      const [first, rest] = Platform.OS === 'ios' ? [text] : splitForSpeech(text);
       const firstWav = await synthesize(first);
       if (signal.aborted) return 'cancelled';
       const restWav = rest ? synthesize(rest) : undefined;

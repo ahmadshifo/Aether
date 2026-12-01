@@ -4,6 +4,7 @@ import os
 import threading
 import wave
 import numpy as np
+from app.speech_text import normalize_speech_text
 
 # A voice error with its code and HTTP status.
 class VoiceError(Exception):
@@ -54,7 +55,10 @@ class LocalVoice:
     def tts(self, text, lang, speed):
         self.ready()
         try:
-            samples, _ = self.model.synthesize(text, voice_style=self.style, lang=lang,
+            spoken = normalize_speech_text(text, lang)
+            if not spoken:
+                raise VoiceError("invalid_text", "Send text to speak.", 422)
+            samples, _ = self.model.synthesize(spoken, voice_style=self.style, lang=lang,
                                                speed=speed, total_steps=8, verbose=False)
             pcm = (np.clip(samples.flatten(), -1, 1) * 32767).astype("<i2").tobytes()
             output = io.BytesIO()
@@ -64,6 +68,10 @@ class LocalVoice:
                 wav.setframerate(self.model.sample_rate)
                 wav.writeframes(pcm)
             return output.getvalue()
+        except ValueError as error:
+            if "unsupported character(s)" in str(error):
+                raise VoiceError("unsupported_voice_text", "Local voice cannot read a character in this text.", 422) from None
+            raise VoiceError("voice_failed", "Local speech could not be generated.") from None
         finally:
             self.lock.release()
 

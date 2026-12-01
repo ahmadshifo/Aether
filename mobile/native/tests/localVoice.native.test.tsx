@@ -214,7 +214,8 @@ test.each([true])('capture with no PCM cannot silently hang (duringPlayback=%s)'
   } finally { jest.useRealTimers(); }
 });
 
-test('a long answer starts speaking after its first sentence and plays the rest straight after', async () => {
+test('Android starts speaking after its first sentence and plays the rest straight after', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   const played: string[] = [], bodies: string[] = [];
   const audio: any = {
     addListener: jest.fn((name, fn) => ({ remove: jest.fn(), fn })),
@@ -230,6 +231,32 @@ test('a long answer starts speaking after its first sentence and plays the rest 
   expect(await voice.speak(text, 'en', 1, jest.fn(), new AbortController().signal)).toBe('done');
   expect(bodies).toEqual(['There is a closed door about two meters ahead.', 'A chair is on your left and a table is behind it.']);
   expect(played).toHaveLength(2);
+});
+
+test.each(['en', 'ar', 'fr'] as const)('iOS plays a complete %s answer without a second native handoff', async language => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const text = {
+    en: 'There is a closed door about two meters ahead. A chair is on your left and a table is behind it.',
+    ar: 'يوجد باب مغلق أمامك على بعد مترين. يوجد كرسي على يسارك وطاولة خلفه.',
+    fr: 'Une porte fermée se trouve à deux mètres. Une chaise est à gauche et une table est derrière.',
+  }[language];
+  const wav = wav16([new Uint8Array(3200)]), listeners = new Map();
+  const started = jest.fn(), notice = jest.fn();
+  const audio: any = {
+    addListener: (name, fn) => { listeners.set(name, fn); return { remove: () => listeners.delete(name) }; },
+    stopPlayback: jest.fn(async () => {}),
+    play: jest.fn(async (_wav, _rate, id) => { listeners.get('playbackStarted')({ playback_id: id }); return 'done'; }),
+  };
+  (nativeFetch as jest.Mock).mockImplementation(async () => new Response(wav, { headers: { 'content-type': 'audio/wav' } }));
+  const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
+  expect(await voice.speak(text, language, 1, started, new AbortController().signal)).toBe('done');
+  expect(nativeFetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse((nativeFetch as jest.Mock).mock.calls[0][1].body)).toEqual({ text, lang: language });
+  expect(audio.play).toHaveBeenCalledTimes(1);
+  expect(audio.play).toHaveBeenCalledWith(encode64(wav), 1, expect.any(String));
+  expect(started).toHaveBeenCalledTimes(1);
+  expect(notice).not.toHaveBeenCalled();
+  expect(listeners.size).toBe(0);
 });
 
 test('a short answer is spoken in one piece', async () => {
