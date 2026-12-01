@@ -455,3 +455,14 @@ Record the date, owner, affected services, reason, and approved new contract ver
   is saved every `SCENE_REPEAT_SECONDS` (10), with the scene's description (no AI call).
 - **Backend:** narration counts a view as changed at the same level (`SCENE_CHANGE` 30, was 9), compared with the
   last view the AI looked at; it still checks every second.
+
+## 2026-12-02 - Answers waited for frame saving (Member 2)
+
+- Cause of ~25 s answers with narration on: the memory analyzed and saved a new scene (text, caption, vector:
+  up to 14 s, measured from captured_at vs created_at) inside the camera loop, so no fresh picture reached RAM;
+  `/ask` then waited up to 8 s for one, sometimes answering "I can't see anything yet".
+- **Multimedia (needs ahmadshifo's approval):** live sessions save new scenes on one worker thread
+  (`CombinedLivePipeline(background=True)`); the camera loop only blurs, remembers and compares. A new view seen
+  while the worker is busy is tried again a second later.
+- **Mobile (needs Hassan's approval):** a question waits for the depth picture only while the depth camera is
+  measuring (it waited its 2 s limit on every question while ARCore was not tracking).

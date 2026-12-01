@@ -158,7 +158,7 @@ class CombinedLivePipeline:
 
     # Keeps the inner pipeline, RAM memory and face blurrer.
     def __init__(self, inner: MultimediaPipeline, memory, blurrer=None, save_every_seconds: float = 15.0,
-                 clock=lambda: datetime.now(UTC)):
+                 clock=lambda: datetime.now(UTC), background: bool = False):
         self.inner, self.memory, self.blurrer = inner, memory, blurrer
         self.save_every = float(save_every_seconds)
         self.clock = clock
@@ -168,6 +168,11 @@ class CombinedLivePipeline:
         self.faces_blurred = 0
         # The current scene: its picture and what it was saved with (text, objects, caption, vector).
         self._scene = None
+        # background=True (live sessions): a new scene is analyzed and saved on one worker thread, so reading text,
+        # the caption and the search vector (seconds) never stop new camera pictures reaching the RAM memory.
+        # Without it a saved frame held the camera loop for up to 14 s and answers found no fresh picture.
+        self.background = background
+        self._saving = threading.Event()
 
     # Each sampled frame: blur faces, keep in RAM, and every save_every seconds (1 s) look at one:
     # - about the same as the current scene: skipped, except one reminder frame every SCENE_REPEAT_SECONDS, saved
@@ -196,19 +201,39 @@ class CombinedLivePipeline:
             if (now - self._scene["saved_at"]).total_seconds() < SCENE_REPEAT_SECONDS:
                 return FrameOutcome(source_frame_index, None, selection_reason="same_scene_skipped")
             return self._save_in_scene(image, session_id, captured_at, source_frame_index, now)
+        if self._saving.is_set():
+            return FrameOutcome(source_frame_index, None, selection_reason="saving_previous_scene")
         if not getattr(self.inner.vision, "ready", lambda: True)():
             return FrameOutcome(source_frame_index, None, selection_reason="waiting_for_caption")
-        self.inner.last_saved = None
-        outcome = self.inner.process_live_frame(image, session_id, captured_at=captured_at,
-                                                source_frame_index=source_frame_index, elapsed_ms=elapsed_ms,
-                                                dry_run=dry_run)
-        if outcome.frame_id:
-            self._last_save = now
-            if self.inner.last_saved is not None:
-                self._scene = {"thumb": scene_thumbnail(image), "fields": self.inner.last_saved, "saved_at": now}
-                with _scenes_lock:
-                    _current_scenes[str(session_id)] = self._scene
-        return outcome
+        if self.background and not dry_run:
+            self._saving.set()
+            threading.Thread(target=self._save_new_scene, name="aether-live-save", daemon=True,
+                             args=(image, session_id, captured_at, source_frame_index, elapsed_ms, now)).start()
+            return FrameOutcome(source_frame_index, None, accepted=True, selection_reason="saving", status="queued")
+        return self._save_new_scene(image, session_id, captured_at, source_frame_index, elapsed_ms, now, dry_run)
+
+    # Saves a new scene through the full pipeline and makes it the current scene. On the worker thread in live sessions.
+    def _save_new_scene(self, image, session_id, captured_at, source_frame_index, elapsed_ms, now, dry_run=False):
+        self._saving.set()
+        try:
+            self.inner.last_saved = None
+            outcome = self.inner.process_live_frame(image, session_id, captured_at=captured_at,
+                                                    source_frame_index=source_frame_index, elapsed_ms=elapsed_ms,
+                                                    dry_run=dry_run)
+            if outcome.frame_id:
+                self._last_save = now
+                if self.inner.last_saved is not None:
+                    self._scene = {"thumb": scene_thumbnail(image), "fields": self.inner.last_saved, "saved_at": now}
+                    with _scenes_lock:
+                        _current_scenes[str(session_id)] = self._scene
+            elif outcome.status == "failed":
+                log.warning("Live frame not saved (%s at %s)", outcome.error_type, outcome.error_stage)
+            return outcome
+        except Exception as error:  # the worker must never die silently with the flag set
+            log.error("Live frame save crashed (%s)", type(error).__name__)
+            return FrameOutcome(source_frame_index, None, status="failed", error_type=type(error).__name__)
+        finally:
+            self._saving.clear()
 
     # True when the picture is about the same as the current scene (and sharp enough to keep).
     def _same_scene(self, image) -> bool:
@@ -401,7 +426,7 @@ def build_live(repository, memory):
     def make_runner(session_id):
         inner = MultimediaPipeline(ocr_service=ocr, vision_service=vision, embedding_service=embedding,
                                    repository=repository, mocked=not real)
-        pipeline = CombinedLivePipeline(inner, memory, blurrer, save_every)
+        pipeline = CombinedLivePipeline(inner, memory, blurrer, save_every, background=True)
         return LiveMultimediaRunner(stream_source=RTSPFrameSource(session_id, settings=stream_settings),
                                     pipeline=pipeline, settings=live_settings, dry_run=False)
 

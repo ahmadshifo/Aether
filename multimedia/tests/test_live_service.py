@@ -390,3 +390,32 @@ def test_a_changed_view_is_saved_within_a_second():
     assert feed(combined, clock, nudged(scene(1), 1), 1, 1).selection_reason == "same_scene_skipped"
     changed = feed(combined, clock, scene(2), 2, 2)
     assert changed.status == "saved" and changed.selection_reason == "new_scene"
+
+
+def test_a_slow_caption_never_stops_new_pictures_reaching_the_memory():
+    """Live sessions save on a worker thread: while the AI describes one scene, new frames still reach RAM."""
+    import threading
+    release = threading.Event()
+
+    class SlowVision(CountingVision):
+        def analyze_image(self, image):
+            release.wait(5)                                   # the caption takes "seconds"
+            return super().analyze_image(image)
+
+    repository, vision = FakeRepository(), SlowVision()
+    memory = FrameMemory(clock=lambda: NOW + timedelta(seconds=5))
+    inner = MultimediaPipeline(ocr_service=NoAIOCR(), vision_service=vision, embedding_service=NoAIEmbedding(),
+                               repository=repository, mocked=True)
+    clock = Clock()
+    combined = CombinedLivePipeline(inner, memory, None, 1, clock=clock, background=True)
+    first = feed(combined, clock, scene(1), 0, 0)
+    assert first.status == "queued"                           # returned at once, saving on the worker
+    busy = [feed(combined, clock, scene(i), i, i) for i in range(2, 5)]
+    assert {o.selection_reason for o in busy} == {"saving_previous_scene"}
+    assert len(memory.frames(SESSION)) == 4                   # every picture reached the RAM memory meanwhile
+    release.set()
+    for _ in range(100):
+        if repository.saved and not combined._saving.is_set():
+            break
+        threading.Event().wait(0.02)
+    assert [saved.caption for saved in repository.saved] == ["Scene 1: a door."]

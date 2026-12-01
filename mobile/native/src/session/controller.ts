@@ -569,7 +569,11 @@ export class SessionController {
     // Every camera question also sends the depth snapshot when the camera has one, so the answer can say how far
     // the object at the centre is ("where are my keys?", "is there a chair?", not only "what's in front of me?").
     // The server uses it only for questions about the current view. Without one it is asked exactly as before.
-    const depthFrame = this.capture?.depthSnapshot?.().catch(() => null);
+    // Only wait for it when the depth camera is measuring right now: while ARCore is not tracking (phone still or
+    // dark), the snapshot waited its whole 2 s limit for nothing on every question.
+    const reading = this.capture?.readDepth?.();
+    const measuring = !!reading && freshReading(reading.timestampMs) && measuredMeters(reading.centerM);
+    const depthFrame = intent === 'target' || measuring ? this.capture?.depthSnapshot?.().catch(() => null) : undefined;
     const frame = intent ? undefined : this.capture?.snapshot?.().catch(() => undefined);
     // The area saved with the question is optional: wait at most 1 s for it (indoors GPS often never
     // answers, and waiting the old 6 s delayed every answer). Without it the question is asked as usual.
