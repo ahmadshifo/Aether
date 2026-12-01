@@ -301,3 +301,121 @@ def test_shutdown_stops_a_runner_the_watcher_starts_during_shutdown():
     stopper.join(10)
     assert not stopper.is_alive()
     assert len(started) == 1 and started[0].stopped
+
+
+# ---------- scenes: similar frames share one description (2026-12-02) ----------
+
+class CountingVision:
+    """Captions each new scene; ready() follows a simple slot the test opens and closes."""
+
+    def __init__(self):
+        self.calls, self.open = 0, True
+
+    def ready(self):
+        return self.open
+
+    def analyze_image(self, image):
+        from processing.object_detector import VisionResult
+        self.calls += 1
+        return VisionResult(objects=["door"], caption=f"Scene {self.calls}: a door.", model="test", uncertain=False)
+
+
+def scene_pipeline(repository, memory, vision):
+    inner = MultimediaPipeline(ocr_service=NoAIOCR(), vision_service=vision, embedding_service=NoAIEmbedding(),
+                               repository=repository, mocked=True)
+    clock = Clock()
+    return CombinedLivePipeline(inner, memory, None, 1, clock=clock), clock
+
+
+def nudged(image, seed):
+    """The same scene with a little camera noise (not an exact copy, which would count as frozen video)."""
+    noise = np.random.default_rng(seed).integers(-3, 4, image.shape)
+    return np.clip(image.astype(int) + noise, 0, 255).astype(np.uint8)
+
+
+def test_a_still_scene_keeps_few_frames_that_all_share_its_description_without_new_ai_calls():
+    repository, vision = FakeRepository(), CountingVision()
+    combined, clock = scene_pipeline(repository, FrameMemory(clock=lambda: NOW), vision)
+    door = scene(1)
+    outcomes = [feed(combined, clock, nudged(door, i), i, i) for i in range(13)]
+    assert [o.status for o in outcomes].count("saved") == 2               # the first frame and one reminder at 10 s
+    assert [o.selection_reason for o in outcomes if o.status == "saved"] == ["first_frame", "same_scene"]
+    assert outcomes[1].selection_reason == "same_scene_skipped"
+    assert {saved.caption for saved in repository.saved} == {"Scene 1: a door."}   # none left without a description
+    assert all(saved.objects == ["door"] for saved in repository.saved)
+    assert vision.calls == 1                                               # one AI call for the whole scene
+
+
+def test_a_new_scene_waits_for_its_own_caption_instead_of_being_saved_without_one():
+    repository, vision = FakeRepository(), CountingVision()
+    combined, clock = scene_pipeline(repository, FrameMemory(clock=lambda: NOW), vision)
+    feed(combined, clock, scene(1), 0, 0)
+    vision.open = False                                                    # the caption limit is reached
+    assert feed(combined, clock, scene(2), 1, 2).selection_reason == "waiting_for_caption"
+    vision.open = True                                                     # one second later it is allowed
+    later = feed(combined, clock, scene(2), 2, 3)
+    assert later.status == "saved" and later.selection_reason == "new_scene"
+    assert [saved.caption for saved in repository.saved] == ["Scene 1: a door.", "Scene 2: a door."]
+
+
+def test_a_hand_held_view_that_moves_a_little_stays_one_scene_but_a_new_view_does_not():
+    from processing.live_service import SCENE_DIFFERENCE, same_scene, scene_thumbnail
+    desk = scene(1)
+    shifted = np.roll(desk, 6, axis=1)                    # the camera moved a few pixels sideways
+    reference = {"thumb": scene_thumbnail(desk), "fields": {}}
+    assert same_scene(reference, nudged(shifted, 3))
+    assert not same_scene(reference, scene(2))           # a different view
+    assert SCENE_DIFFERENCE == 30.0                       # measured on real phone frames (5-22 same, 42+ new)
+
+
+def test_an_answer_frame_of_the_current_scene_gets_the_scene_description_not_an_empty_one():
+    from processing import live_service
+    repository, vision, memory = FakeRepository(), CountingVision(), FrameMemory(clock=lambda: NOW)
+    combined, clock = scene_pipeline(repository, memory, vision)
+    feed(combined, clock, scene(1), 0, 0)                 # the live memory describes the desk
+    vision.open = False                                   # the caption limit is reached
+    item = memory.add(SESSION, nudged(scene(1), 9), NOW + timedelta(seconds=1), 1, 1000)
+    try:
+        keep_frames(combined.inner, [item])
+    finally:
+        live_service._current_scenes.clear()
+    assert repository.saved[-1].caption == "Scene 1: a door." and repository.saved[-1].frame_id == item.frame_id
+    assert vision.calls == 1                              # no second AI call for the answer frame
+
+
+def test_a_changed_view_is_saved_within_a_second():
+    repository, vision = FakeRepository(), CountingVision()
+    combined, clock = scene_pipeline(repository, FrameMemory(clock=lambda: NOW), vision)
+    feed(combined, clock, scene(1), 0, 0)
+    assert feed(combined, clock, nudged(scene(1), 1), 1, 1).selection_reason == "same_scene_skipped"
+    changed = feed(combined, clock, scene(2), 2, 2)
+    assert changed.status == "saved" and changed.selection_reason == "new_scene"
+
+
+def test_a_slow_caption_never_stops_new_pictures_reaching_the_memory():
+    """Live sessions save on a worker thread: while the AI describes one scene, new frames still reach RAM."""
+    import threading
+    release = threading.Event()
+
+    class SlowVision(CountingVision):
+        def analyze_image(self, image):
+            release.wait(5)                                   # the caption takes "seconds"
+            return super().analyze_image(image)
+
+    repository, vision = FakeRepository(), SlowVision()
+    memory = FrameMemory(clock=lambda: NOW + timedelta(seconds=5))
+    inner = MultimediaPipeline(ocr_service=NoAIOCR(), vision_service=vision, embedding_service=NoAIEmbedding(),
+                               repository=repository, mocked=True)
+    clock = Clock()
+    combined = CombinedLivePipeline(inner, memory, None, 1, clock=clock, background=True)
+    first = feed(combined, clock, scene(1), 0, 0)
+    assert first.status == "queued"                           # returned at once, saving on the worker
+    busy = [feed(combined, clock, scene(i), i, i) for i in range(2, 5)]
+    assert {o.selection_reason for o in busy} == {"saving_previous_scene"}
+    assert len(memory.frames(SESSION)) == 4                   # every picture reached the RAM memory meanwhile
+    release.set()
+    for _ in range(100):
+        if repository.saved and not combined._saving.is_set():
+            break
+        threading.Event().wait(0.02)
+    assert [saved.caption for saved in repository.saved] == ["Scene 1: a door."]

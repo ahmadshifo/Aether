@@ -82,6 +82,10 @@ export interface SessionPorts {
   reportBattery?(sessionId: string, battery: number, charging: boolean): Promise<void>;
   /** Names what is close ahead for the spoken warning ("Careful: a closed door straight ahead, about 80 centimeters away."). */
   obstacle?(request: { session_id: string; language: Language; near_m: number; depth: DepthSnapshot }, signal: AbortSignal): Promise<string>;
+  /** Live narration: one new thing to say about the view ahead (or null), and why ("quota" / "no_ai" end it). */
+  narrate?(request: { session_id: string; language: Language }, signal: AbortSignal): Promise<{ say: string | null; reason: string }>;
+  /** Tells the server narration ended, so it forgets what it already said. */
+  narrationStopped?(sessionId: string): Promise<void>;
 }
 
 // ---------- state ----------
@@ -90,10 +94,17 @@ export interface SessionPorts {
 export type SosState = 'off' | 'countdown' | 'sending' | 'sent' | 'failed';
 
 // What the assistant screen shows (phase, camera, answer, warnings...).
-export type SessionState = { liveCall?: boolean; active: boolean; id?: string; startedAt?: string; phase: Phase; camera: boolean; cameraUrl?: string; depthState?: DepthState; depthMessage?: string; transport: Transport; registry: 'off' | 'pending' | 'registered' | 'failed'; transcript: string; answer?: Entry; error: string; cameraError: string; voiceError: string; cameraPaused: boolean; sos: SosState };
+export type SessionState = { liveCall?: boolean; narrating?: boolean; active: boolean; id?: string; startedAt?: string; phase: Phase; camera: boolean; cameraUrl?: string; depthState?: DepthState; depthMessage?: string; transport: Transport; registry: 'off' | 'pending' | 'registered' | 'failed'; transcript: string; answer?: Entry; error: string; cameraError: string; voiceError: string; cameraPaused: boolean; sos: SosState };
 const initial: SessionState = { active: false, phase: 'idle', camera: false, transport: 'off', registry: 'off', transcript: '', error: '', cameraError: '', voiceError: '', cameraPaused: false, sos: 'off' };
 
 // ---------- the session controller ----------
+
+// Live narration: how often the phone asks the server (it only calls the AI when the view changed), and when it stops.
+// Every second: an unchanged view costs nothing (the server drops it without calling the AI).
+export const NARRATION_EVERY_MS = 1000;
+export const NARRATION_MAX_MS = 10 * 60 * 1000;
+// How long a question waits for the optional area name saved in History.
+export const QUESTION_LOCATION_MS = 1000;
 
 // Runs one assistant session: camera, listening, questions, answers, commands, SOS. Used by Account.tsx and AssistantScreen.tsx.
 export class SessionController {
@@ -106,6 +117,10 @@ export class SessionController {
   private capture?: CameraHandle;
   private cameraGeneration = 0;
   private depthTimer?: ReturnType<typeof setInterval>;
+  private narrationTimer?: ReturnType<typeof setInterval>;
+  private narrationRequest?: AbortController;
+  private narrationBusy = false;
+  private narrationEnds = 0;
   private publisher?: ReturnType<SessionPorts['publish']>;
   private publisherGeneration = 0;
   private stopRecognition?: () => Promise<void>;
@@ -280,6 +295,54 @@ export class SessionController {
       // second recognizer over it, and never strand input if warning TTS fails.
       await this.speakText(text, lang, true, { interruptible: false, resumeOnError: true });
     } finally { this.obstacleBusy = false; }
+  }
+
+  // ---------- live narration ----------
+
+  // "Start narration": asks the server every few seconds what is new ahead, for at most 10 minutes.
+  private startNarration(g: number) {
+    this.stopNarration(false);
+    this.narrationEnds = Date.now() + NARRATION_MAX_MS;
+    this.set({ narrating: true });
+    this.narrationTimer = setInterval(() => { void this.narrationStep(g); }, NARRATION_EVERY_MS);
+  }
+
+  // "Stop narration", camera off, SOS or session end. tellServer: let the server forget what it said.
+  private stopNarration(tellServer = true) {
+    clearInterval(this.narrationTimer); this.narrationTimer = undefined;
+    this.narrationRequest?.abort(); this.narrationRequest = undefined;
+    if (!this.state.narrating) return;
+    this.set({ narrating: false });
+    if (tellServer && this.state.id) void this.ports.narrationStopped?.(this.state.id).catch(() => {});
+  }
+
+  /** One narration step: says the server's new line, only while Aether is just listening (never over the user,
+   *  an answer, a call or an SOS). The user can talk over it like any answer. */
+  private async narrationStep(g: number) {
+    if (!this.valid(g) || !this.state.narrating || !this.ports.narrate) return;
+    const copy = commandCopy[this.language];
+    if (Date.now() > this.narrationEnds) { this.stopNarration(); await this.say(copy.narrationTimeout); return; }
+    if (this.narrationBusy || this.obstacleBusy || this.state.liveCall || this.state.sos === 'countdown' || this.state.sos === 'sending'
+      || this.state.cameraPaused || !this.state.id || !['listening', 'unavailable'].includes(this.state.phase)) return;
+    this.narrationBusy = true;
+    const lang = this.language, request = new AbortController(), timer = setTimeout(() => request.abort(), 8000);
+    this.narrationRequest = request;
+    try {
+      const reply = await this.ports.narrate({ session_id: this.state.id, language: lang }, request.signal);
+      if (!this.valid(g) || !this.state.narrating || lang !== this.language) return;
+      if (reply.reason === 'quota' || reply.reason === 'no_ai') {
+        this.stopNarration();
+        await this.say(reply.reason === 'quota' ? copy.narrationLimit : copy.narrationUnavailable);
+        return;
+      }
+      if (!reply.say || !['listening', 'unavailable'].includes(this.state.phase)) return;
+      if (dev()) console.info('Aether narration', reply.say);
+      await this.speakText(reply.say, lang, true, { resumeOnError: true });
+    } catch { /* A slow or failed step is skipped; the next one tries again. */ }
+    finally {
+      clearTimeout(timer); this.narrationBusy = false;
+      if (this.narrationRequest === request) this.narrationRequest = undefined;
+    }
   }
 
   // Sends the camera to the video server (WebRTC/WHIP).
@@ -506,10 +569,15 @@ export class SessionController {
     // Every camera question also sends the depth snapshot when the camera has one, so the answer can say how far
     // the object at the centre is ("where are my keys?", "is there a chair?", not only "what's in front of me?").
     // The server uses it only for questions about the current view. Without one it is asked exactly as before.
-    const depthFrame = this.capture?.depthSnapshot?.().catch(() => null);
+    // Only wait for it when the depth camera is measuring right now: while ARCore is not tracking (phone still or
+    // dark), the snapshot waited its whole 2 s limit for nothing on every question.
+    const reading = this.capture?.readDepth?.();
+    const measuring = !!reading && freshReading(reading.timestampMs) && measuredMeters(reading.centerM);
+    const depthFrame = intent === 'target' || measuring ? this.capture?.depthSnapshot?.().catch(() => null) : undefined;
     const frame = intent ? undefined : this.capture?.snapshot?.().catch(() => undefined);
-    // Preserve the view at question time. Optional reverse geocoding must leave time to upload it.
-    const place = this.ports.location?.(request.signal, intent === 'target' ? 1500 : undefined).catch(() => undefined);
+    // The area saved with the question is optional: wait at most 1 s for it (indoors GPS often never
+    // answers, and waiting the old 6 s delayed every answer). Without it the question is asked as usual.
+    const place = this.ports.location?.(request.signal, QUESTION_LOCATION_MS).catch(() => undefined);
     await this.silenceInput();
     const snapshot = await frame;
     if (!valid()) { if (snapshot) this.ports.discardSnapshot?.(snapshot); return; }
@@ -689,6 +757,15 @@ export class SessionController {
       await this.say(connectionAnswer(this.language, { ...reach, video }));
       return;
     }
+    if (kind === 'narrateOn') {
+      if (!this.ports.narrate) { await this.say(copy.narrationUnavailable); return; }
+      if (this.state.cameraPaused || !this.state.camera) { await this.say(copy.narrationNoCamera); return; }
+      if (this.state.narrating) { await this.say(copy.narrationAlreadyOn); return; }
+      this.startNarration(g);
+      await this.say(copy.narrationOn);
+      return;
+    }
+    if (kind === 'narrateOff') { this.stopNarration(); await this.say(copy.narrationOff); return; }
     if (kind === 'cancel') {
       // "Cancel" only means something during an SOS countdown; otherwise just keep listening.
       if (this.state.sos !== 'countdown') { this.retry(g); return; }
@@ -743,6 +820,7 @@ export class SessionController {
       this.questionRequest?.abort(); this.questionRequest = undefined;
     }
     clearInterval(this.depthTimer); this.depthTimer = undefined;
+    this.stopNarration();  // nothing to narrate without the camera
     this.publisherGeneration++;
     try { this.publisher?.stop(); } catch { /* Already closed. */ } this.publisher = undefined;
     try { this.capture?.release(); } catch { /* Already released. */ } this.capture = undefined;
@@ -833,6 +911,7 @@ export class SessionController {
     this.generation++; this.questionGeneration++; this.speechGeneration++; this.publisherGeneration++;
     this.request.abort(); this.questionRequest?.abort(); void this.silenceInput(); this.ports.stopSpeech();
     clearInterval(this.depthTimer); this.depthTimer = undefined;
+    this.stopNarration();
     clearTimeout(this.sosTimer); this.sosTimer = undefined;
     this.stopBattery?.(); this.stopBattery = undefined; this.pendingWarnings = [];
 

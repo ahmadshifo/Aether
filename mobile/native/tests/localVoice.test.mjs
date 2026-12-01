@@ -100,7 +100,7 @@ for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosse
   await h.feed(1100, 0);
   assert.equal(h.stt.length, 1, 'the complete late question must reach STT');
   const expected = wav16([
-    ...Array(3).fill(h.silence), ...Array(40).fill(h.speech), ...Array(11).fill(h.silence),
+    ...Array(3).fill(h.silence), ...Array(40).fill(h.speech), ...Array(9).fill(h.silence),  // 0.9 s of quiet ends it
   ]);
   assert.deepEqual(new Uint8Array(h.stt[0].options.body), expected);
   assert.deepEqual(h.results, [['Where is the door?', true, undefined, 'en']]);  // whisper's detected language comes along

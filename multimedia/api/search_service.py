@@ -143,7 +143,7 @@ class SearchService:
                 raise ValueError()
             return vector
         except Exception:
-            raise SearchEmbeddingError("Query embedding failed; require one finite 1536-value text-embedding-3-small vector. Check embedding configuration or provider availability.") from None
+            raise SearchEmbeddingError("Query embedding failed; require one finite 1536-value gemini-embedding-001 vector. Check embedding configuration or provider availability.") from None
 
     # Best matching frames for a query, by mode (latest / recent / history).
     def search(self, session_id, query, mode="recent", limit=_DEFAULT_LIMIT):

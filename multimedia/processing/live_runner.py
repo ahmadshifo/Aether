@@ -350,10 +350,10 @@ def main(argv=None):
             ocr, vision, embedding = MockOCR(), MockVision(), MockEmbedding()
         else:
             from .ocr_service import OCRService
-            from .object_detector import VisionService
+            from .gemini_vision import from_settings
             from .embedding_service import EmbeddingService
-            ocr, vision, embedding = OCRService(), VisionService(), EmbeddingService()
-            if not all(isinstance(key, str) and key.strip() for key in (ocr._api_key, vision._api_key, embedding._api_key)):
+            ocr, vision, embedding = OCRService(), from_settings(), EmbeddingService()
+            if not all(isinstance(key, str) and key.strip() for key in (ocr._api_key, embedding._api_key)):
                 raise ValueError("Live providers require the established private API keys.")
         if args.live or args.rtsp:
             source = RTSPFrameSource(sid, settings=StreamSettings.from_env(), host=args.host, port=args.port)

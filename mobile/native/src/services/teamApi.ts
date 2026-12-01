@@ -88,6 +88,17 @@ export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onU
       if (typeof body?.warning !== 'string' || !body.warning.trim()) throw Error('answer_invalid');
       return body.warning.trim();
     },
+    /** Live narration: one new short line about the view ahead, or null when nothing new ({say, reason}). */
+    async narrate(request: { session_id: string; language: Language }, signal: AbortSignal): Promise<{ say: string | null; reason: string }> {
+      const body = await send('/api/v1/narration', 'POST', request, signal);
+      const say = typeof body?.say === 'string' && body.say.trim() ? body.say.trim() : null;
+      return { say, reason: typeof body?.reason === 'string' ? body.reason : 'unknown' };
+    },
+    /** Narration ended: the server forgets what it already said (204, no body, so the empty reply is ignored). */
+    async narrationStopped(sessionId: string): Promise<void> {
+      if (!uuid(sessionId)) return;
+      await send(`/api/v1/narration/${sessionId}`, 'DELETE', undefined, new AbortController().signal).catch(() => {});
+    },
     async updateName(name: string, userId: string, signal: AbortSignal) {
       name = name.trim();
       if (!name || [...name].length > 80) throw Error('invalid_name');

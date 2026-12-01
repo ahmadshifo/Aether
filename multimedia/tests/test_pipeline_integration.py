@@ -98,7 +98,7 @@ def test_actual_metadata_positions_and_unicode(stored):
         assert row.ocr_text == "MOCK ROOM 205\nغرفة ٢٠٥"
         assert row.objects == ["synthetic sign"]
         assert row.caption.startswith("MOCK scene")
-        assert row.embedding_model == "text-embedding-3-small" and len(row.embedding) == 1536
+        assert row.embedding_model == "gemini-embedding-001" and len(row.embedding) == 1536
         assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(86400, abs=.01)
         assert row.created_at > row.captured_at
 

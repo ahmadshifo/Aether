@@ -69,7 +69,9 @@ services:
       STT_MODEL: ${STT_MODEL:-small}
       STT_DEVICE: cpu
       STT_COMPUTE_TYPE: int8
-      VOICE_THREADS: ${VOICE_THREADS:-4}
+      STT_BEAM_SIZE: ${STT_BEAM_SIZE:-5}
+      # Speech-to-text is fastest on 8 cores (measured: 2.2 s; 12 cores was slower).
+      VOICE_THREADS: ${STT_THREADS:-8}
     volumes: ["voice_models:/models"]
     tmpfs: ["/tmp:size=64m"]
     healthcheck:
@@ -87,6 +89,8 @@ services:
       VOICE_ROLE: tts
       STT_URL: http://voice-stt:8001
       TTS_VOICE: ${TTS_VOICE:-F1}
+      TTS_STEPS: ${TTS_STEPS:-5}
+      # Text-to-speech is fastest on 4 cores (8 cores was slower).
       VOICE_THREADS: ${VOICE_THREADS:-4}
     volumes: ["voice_models:/models"]
     tmpfs: ["/tmp:size=64m"]

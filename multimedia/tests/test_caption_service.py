@@ -1,29 +1,34 @@
-"""Caption access shares the existing vision analysis and never calls twice."""
+"""Caption access reads the one vision result Gemini returned and never calls twice."""
+
+import json
 
 import pytest
 
 from processing.caption_service import get_caption
-from processing.object_detector import VisionResult, VisionService, parse_analysis, DEFAULT_MODEL
+from processing.gemini_vision import DEFAULT_MODEL, parse_response
+from processing.object_detector import VisionResult
 
-pytestmark = pytest.mark.usefixtures("vision_offline")
+
+def gemini_body(payload):
+    return {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]}
 
 
-def test_objects_and_caption_use_exactly_one_api_request(vision_client, vision_image):
-    analysis = VisionService(client=vision_client).analyze_image(vision_image)
+def test_objects_and_caption_come_from_one_reply():
+    analysis = parse_response(gemini_body({"objects": ["Chair", "table"], "caption": "A chair is beside a table.",
+                                           "uncertain": False}), DEFAULT_MODEL)
     assert analysis.objects == ["chair", "table"]
-    assert get_caption(analysis) == "A chair is beside a table."
-    assert get_caption(analysis) == analysis.caption
-    vision_client.responses.create.assert_called_once()
+    assert get_caption(analysis) == "A chair is beside a table." == analysis.caption
 
 
-def test_caption_trims_edges_only_and_preserves_unicode(vision_response):
+def test_caption_trims_edges_only_and_preserves_unicode():
     caption = "A café sign reads الغرفة ٢٠٥.\nA chair is beside the door."
-    response = vision_response({"objects": ["sign", "chair"], "caption": f"  {caption}\n ", "uncertain": False})
-    assert get_caption(parse_analysis(response, DEFAULT_MODEL)) == caption
+    result = parse_response(gemini_body({"objects": ["sign"], "caption": f"  {caption}\n ", "uncertain": False}),
+                            DEFAULT_MODEL)
+    assert get_caption(result) == caption
 
 
-def test_empty_caption_and_uncertainty_are_not_failure(vision_response):
-    result = parse_analysis(vision_response({"objects": [], "caption": "", "uncertain": True}), DEFAULT_MODEL)
+def test_empty_caption_and_uncertainty_are_not_failure():
+    result = parse_response(gemini_body({"objects": [], "caption": "", "uncertain": True}), DEFAULT_MODEL)
     assert get_caption(result) == "" and result.uncertain is True
 
 

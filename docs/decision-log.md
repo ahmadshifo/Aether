@@ -373,3 +373,96 @@ Record the date, owner, affected services, reason, and approved new contract ver
   `MULTIMEDIA_API_PORT`; nothing read them (`api/settings.py` reads `API_HOST`/`API_PORT`).
 - Kept on purpose: multimedia's OpenAI settings. Its embedding model (`text-embedding-3-small`, not a chat
   model) is the only way to turn on search by meaning; empty key = off, as today.
+
+## 2026-12-01 - Gemini only: OpenAI removed, search by meaning on Gemini (Member 2; multimedia part needs ahmadshifo)
+
+- Mhmd's decision: the project uses only the Gemini key (OpenAI API needs separate paid credit).
+- **Multimedia (needs ahmadshifo's approval):** search vectors now come from Gemini `gemini-embedding-001`
+  at 1536 dimensions (`processing/embedding_service.py`, same `GEMINI_API_KEY`). Frames are embedded as
+  `RETRIEVAL_DOCUMENT`, questions as `RETRIEVAL_QUERY`. `EMBEDDING_MODEL` and the `frames_embedding_model_valid`
+  rule now name `gemini-embedding-001`; `python -m database.connection --init` (run by `npm start`) swaps the old
+  rule on an existing database and clears only old OpenAI vectors, never frames. Captions/objects are Gemini only
+  (`object_detector.py` keeps the shared pieces; the OpenAI class is gone; the `pipeline`/`live_runner` command
+  lines use `gemini_vision.from_settings()`). Live memory treats a failed search vector like a failed caption:
+  the frame is still saved, without a vector (`best_effort`). `openai` removed from both requirements files.
+- **Mobile (needs Hassan's approval):** `scripts/team-stack.mjs` passes `GEMINI_API_KEY` instead of `OPENAI_API_KEY`.
+- No API contract change.
+
+## 2026-12-01 - AI-written daily summary (Member 2)
+
+- New `GET /api/v1/summary/story?tz_offset=&language=en|ar|fr` -> `{story, status, written_at}`
+  (`web/ai-backend/app/daily_story.py`). Gemini writes 3-5 sentences from today's questions/answers, saved frame
+  captions/objects/text and the day's counts; never names people, never says "safe". Rewritten only when
+  something new happened and at most every 5 minutes (quota). Dashboard: "Today, in words" on the Overview
+  card with EN/AR/FR (Arabic right-to-left). Additive: `api-v1.yaml` should list it.
+
+## 2026-12-01 - Live narration / unprompted warnings (Member 2; phone part needs Hassan's approval)
+
+- New `POST /api/v1/narration {session_id, language}` -> `{say, reason}` and `DELETE /api/v1/narration/{session_id}`
+  (`web/ai-backend/app/narration.py`). Uses the newest live frame (latest search, no AI call), asks Gemini only
+  when the view changed (at most every 5 s, a still view every 30 s, never right after an obstacle warning),
+  and drops repeats. Hazards first, then signs, then landmarks; never "safe"; never who a person is.
+- **Mobile (needs Hassan's approval):** voice commands "start narration" / "stop narration" (EN/AR/FR) in
+  `src/voice/commands.ts`; the loop in `src/session/controller.ts` asks every 3 s, speaks only while listening
+  (never over the user, an answer, a call or an SOS), stops on camera off, session end, the daily AI limit or
+  after 10 minutes; `teamApi.narrate` / `narrationStopped`; wired in `screens/Account.tsx`. JS only: no new
+  native module, so an app reload is enough (no new APK).
+
+## 2026-12-01 - Faster spoken answers (Member 2; needs Hassan's approval)
+
+- Measured one answer: about 1.1 s waiting for the user to stop, about 6 s speech-to-text, about 2.5 s
+  frames + Gemini, about 3.4 s text-to-speech. The voice steps, not the AI, were most of the wait.
+- **Mobile (needs Hassan's approval):** the phone sends the app's language (`stt?lang=en|ar|fr`) instead of
+  `lang=auto`, so Whisper runs once instead of twice; a question in another language than the one picked in
+  the app is no longer auto-detected. The end-of-question quiet time is 0.9 s instead of 1.1 s
+  (`src/voice/pcm.ts`). Tests updated.
+- **Voice service (needs Hassan's approval):** `beam_size` 1 (env `STT_BEAM_SIZE`) and 5 synthesis steps
+  instead of 8 (env `TTS_STEPS`). Shared `docker-compose.yml`: the speech-to-text container uses 8 CPU threads
+  (`STT_THREADS`, 12 was slower), the voice keeps 4 (8 was slower).
+- Result on this laptop: speech-to-text about 6 s -> about 2 s, first spoken sentence about 1.4 s -> about 0.9 s.
+  No API contract change (`lang=auto` still works on the server).
+
+## 2026-12-02 - Answer delays, narration, and frames every 2 s grouped by scene (Member 2)
+
+- Measured causes of ~25 s answers: the phone waited up to 6 s for GPS before every question (no area was ever
+  saved indoors), and `/ask` waited for multimedia `/frames/keep` (reading, caption and vector of each evidence
+  frame) before replying.
+  - **Backend:** `/ask` now replies first and keeps the evidence frames in the background. A `[ask]` line per
+    answer shows the frame wait and AI time. No API change.
+  - **Mobile (needs Hassan's approval):** a question waits at most 1 s for the optional area (`QUESTION_LOCATION_MS`).
+- **Narration:** "the narration on" was heard as "the variation on". **Voice service (needs Hassan's approval):**
+  beam 5 + hint words "Aether, narration" (`STT_HOTWORDS`). **Mobile:** "turn the narration on/off" phrasings and
+  "variation" -> "narration" repair; the phone checks every 1 s. **Backend:** an unchanged view is dropped without
+  an AI call; a changed view is looked at, at most every 2 s.
+- **Multimedia (needs ahmadshifo's approval):** a frame is offered every 2 s (`LIVE_SAVE_EVERY_SECONDS=2`).
+  A frame about the same as the current scene (same duplicate test as the selector) is saved with that scene's
+  text, objects, caption and vector (no AI call), so similar frames are stored together and none is left without
+  a description. A new scene is saved only when a caption can be made (`GeminiVisionService.ready()`, one caption
+  per `GEMINI_CAPTION_MIN_SECONDS=5`); otherwise it is tried again a second later. `MultimediaPipeline.last_saved`
+  keeps the last saved fields in RAM only. No schema or API change.
+  Update the same night: the duplicate filter's thresholds split a hand-held scene into many captions, so
+  "same scene" is now a 16x12 grey thumbnail difference <= 30 (`SCENE_DIFFERENCE`; measured: same view 5-22,
+  new view 42-98). Answer frames kept through `/frames/keep` reuse the session's current scene description.
+- **Dashboard:** Visual memory shows one card per scene (frames next to each other with the same description,
+  at most 30 s apart) with a strip of its frames.
+- Quota note: more frequent captions and narration use more of the Gemini free quota (about 15 requests a minute).
+
+## 2026-12-02 - Few frames per scene, quick on change; narration uses the same level (Member 2)
+
+- Mhmd: "as few images between" key frames and "the difference between them also small" (memory + narration).
+- **Multimedia (needs ahmadshifo's approval):** the camera is checked every second (`LIVE_SAVE_EVERY_SECONDS=1`).
+  A changed view is saved as soon as it can be described; while the view stays the same only one reminder frame
+  is saved every `SCENE_REPEAT_SECONDS` (10), with the scene's description (no AI call).
+- **Backend:** narration counts a view as changed at the same level (`SCENE_CHANGE` 30, was 9), compared with the
+  last view the AI looked at; it still checks every second.
+
+## 2026-12-02 - Answers waited for frame saving (Member 2)
+
+- Cause of ~25 s answers with narration on: the memory analyzed and saved a new scene (text, caption, vector:
+  up to 14 s, measured from captured_at vs created_at) inside the camera loop, so no fresh picture reached RAM;
+  `/ask` then waited up to 8 s for one, sometimes answering "I can't see anything yet".
+- **Multimedia (needs ahmadshifo's approval):** live sessions save new scenes on one worker thread
+  (`CombinedLivePipeline(background=True)`); the camera loop only blurs, remembers and compares. A new view seen
+  while the worker is busy is tried again a second later.
+- **Mobile (needs Hassan's approval):** a question waits for the depth picture only while the depth camera is
+  measuring (it waited its 2 s limit on every question while ARCore was not tracking).

@@ -1,10 +1,10 @@
 """Captions and object labels for saved frames with Google Gemini (the free key the AI backend uses too).
 
-Used when there is no OpenAI key: same VisionResult and the same instructions as VisionService, so the
-pipeline, database and dashboard don't change. Settings in multimedia/api/.env:
+The only caption provider: returns a VisionResult with the shared VISUAL_INSTRUCTIONS, so the pipeline,
+database and dashboard don't change. Settings in multimedia/api/.env:
 - GEMINI_API_KEY               the Google AI Studio key (never commit it)
 - GEMINI_MODEL                 default gemini-3.1-flash-lite
-- GEMINI_CAPTION_MIN_SECONDS   at most one caption request per this many seconds (default 60), because the
+- GEMINI_CAPTION_MIN_SECONDS   at most one caption request per this many seconds (live default 5: only new scenes need one), because the
                                free daily quota is shared with the answers the assistant gives
 
 A caption is a nice-to-have on a saved frame, never a reason to lose it: when Gemini is skipped (too soon),
@@ -14,6 +14,7 @@ busy, out of quota or unreachable, analyze_image returns an empty, uncertain res
 import base64
 import json
 import logging
+import os
 import threading
 import time
 import urllib.error
@@ -21,6 +22,7 @@ import urllib.request
 
 import cv2
 import numpy as np
+from dotenv import dotenv_values
 
 from .object_detector import VISUAL_INSTRUCTIONS, VisionResult, normalize_objects
 
@@ -31,6 +33,7 @@ SCHEMA = {"type": "OBJECT", "properties": {"objects": {"type": "ARRAY", "items":
                                            "caption": {"type": "STRING"}, "uncertain": {"type": "BOOLEAN"}},
           "required": ["objects", "caption", "uncertain"]}
 MAX_SIDE = 1024  # plenty for a caption, and a smaller upload
+ENV_FILE = __import__("pathlib").Path(__file__).resolve().parents[1] / "api" / ".env"
 
 
 # Used by analyze_image.
@@ -75,9 +78,9 @@ def parse_response(body: dict, model: str) -> VisionResult:
                         model, bool(data.get("uncertain", True)))
 
 
-# Captions for saved frames with Gemini when there is no OpenAI key (at most one a minute). Used by live_service.
+# Captions for saved frames with Gemini (at most one per min_seconds). Used by live_service, pipeline and live_runner.
 class GeminiVisionService:
-    """analyze_image(image) -> VisionResult, like VisionService. post is injectable for tests."""
+    """analyze_image(image) -> VisionResult. post is injectable for tests."""
 
     # Keeps the key, model and rate limit.
     def __init__(self, api_key: str, model: str | None = None, min_seconds: float = 60.0,
@@ -95,6 +98,12 @@ class GeminiVisionService:
     # Empty result when skipped.
     def _skipped(self) -> VisionResult:
         return VisionResult(objects=[], caption="", model="none", uncertain=True)
+
+    # True when a caption request would be allowed now (does not use the slot). Used by live_service.py, so a
+    # new scene is saved only when it can get its own caption.
+    def ready(self) -> bool:
+        with self._lock:
+            return self._last is None or self._clock() - self._last >= self.min_seconds
 
     def _due(self) -> bool:
         """True (and the clock restarts) when enough time has passed since the last caption request."""
@@ -133,3 +142,11 @@ class GeminiVisionService:
                                          headers={"Content-Type": "application/json", "x-goog-api-key": self._key})
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
             return json.load(response)
+
+
+# A GeminiVisionService from the environment or api/.env. Used by the pipeline and live_runner command lines.
+def from_settings(min_seconds: float = 0.0) -> GeminiVisionService:
+    settings = dotenv_values(ENV_FILE, interpolate=False) if ENV_FILE.exists() else {}
+    key = os.environ.get("GEMINI_API_KEY", settings.get("GEMINI_API_KEY")) or ""
+    model = os.environ.get("GEMINI_MODEL", settings.get("GEMINI_MODEL")) or None
+    return GeminiVisionService(key, model, min_seconds)

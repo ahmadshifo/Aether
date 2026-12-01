@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS frames (
 	CONSTRAINT frames_video_time_valid CHECK (video_timestamp_ms IS NULL OR video_timestamp_ms >= 0),
 	CONSTRAINT frames_retention_valid CHECK (expires_at > created_at),
 	CONSTRAINT frames_objects_valid CHECK (JSON_SCHEMA_VALID('{"type":"array","items":{"type":"string","minLength": 1}}', objects)),
-	CONSTRAINT frames_embedding_model_valid CHECK ((embedding IS NULL AND embedding_model IS NULL) OR (embedding IS NOT NULL AND embedding_model IS NOT NULL AND embedding_model = 'text-embedding-3-small')),
+	CONSTRAINT frames_embedding_model_valid CHECK ((embedding IS NULL AND embedding_model IS NULL) OR (embedding IS NOT NULL AND embedding_model IS NOT NULL AND embedding_model = 'gemini-embedding-001')),
 	CONSTRAINT frames_embedding_valid CHECK (embedding IS NULL OR JSON_SCHEMA_VALID('{"type":"array","minItems": 1536,"maxItems": 1536,"items":{"type":"number"}}', embedding)),
 	INDEX frames_expires_at_idx (expires_at),
 	INDEX frames_session_time_idx (session_id, captured_at DESC, frame_id DESC)

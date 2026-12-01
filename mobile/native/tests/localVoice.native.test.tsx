@@ -113,7 +113,7 @@ test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignore
   for (let i = 0; i < 40; i++) await Promise.resolve();
   expect(nativeFetch).toHaveBeenCalledTimes(2);
   const [url, options] = (nativeFetch as jest.Mock).mock.calls[1];
-  expect(url).toBe('http://localhost:8002/api/v1/voice/stt?lang=auto');
+  expect(url).toBe(`http://localhost:8002/api/v1/voice/stt?lang=${uiLanguage}`);  // the app's language: one Whisper pass
   expect(options.headers['Content-Type']).toBe('audio/wav');
   expect(options.body).toBeInstanceOf(ArrayBuffer);
   expect(heard.result).toHaveBeenCalledWith(utterances[spokenLanguage], true, undefined, spokenLanguage);  // whisper reports the spoken language
@@ -124,7 +124,7 @@ test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignore
   expect(audio.stopCapture).toHaveBeenCalledTimes(1);
 });
 
-test('iPhone: Arabic asked while the app is in English goes to the laptop model and comes back as Arabic', async () => {
+test('iPhone: the question goes to the laptop model in the app language, and its reply is used as is', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const listeners = new Map<string, (value: unknown) => void>();
   let captureId = '';
@@ -141,9 +141,9 @@ test('iPhone: Arabic asked while the app is in English goes to the laptop model 
   expect(recognize).not.toHaveBeenCalled();  // not Apple's one-language recognizer
   const pcm = encode64(new Uint8Array(3200));
   for (let i = 0; i < 4; i++) listeners.get('audio')!({ pcm, rms: .1, capture_id: captureId });
-  for (let i = 0; i < 11; i++) listeners.get('audio')!({ pcm, rms: 0, capture_id: captureId });
+  for (let i = 0; i < 9; i++) listeners.get('audio')!({ pcm, rms: 0, capture_id: captureId });
   for (let i = 0; i < 40; i++) await Promise.resolve();
-  expect((nativeFetch as jest.Mock).mock.calls[1][0]).toBe('http://localhost:8002/api/v1/voice/stt?lang=auto');
+  expect((nativeFetch as jest.Mock).mock.calls[1][0]).toBe('http://localhost:8002/api/v1/voice/stt?lang=en');
   expect(heard.result).toHaveBeenCalledWith('شو في قدامي؟', true, undefined, 'ar');
   await stop();
 });

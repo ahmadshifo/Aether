@@ -105,7 +105,7 @@ def test_actual_pipeline_image_metadata_utc_and_null_video_time(parts):
     args, kwargs = repository.save_frame.call_args
     assert args[0] == runner.session_id and args[1] == candidate.arrived_at and args[2] is candidate.image
     assert kwargs["source_frame_index"] == 1 and kwargs["video_timestamp_ms"] is None
-    assert len(kwargs["embedding"]) == 1536 and kwargs["embedding_model"] == "text-embedding-3-small"
+    assert len(kwargs["embedding"]) == 1536 and kwargs["embedding_model"] == "gemini-embedding-001"
     report = runner.snapshot()
     assert report["processing"]["saved_frames"] == 1 and len(report["processing"]["frame_ids"]) == 1
     assert report["processing"]["outcomes"][0]["video_timestamp_ms"] is None

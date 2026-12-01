@@ -58,8 +58,9 @@ class LocalVoice:
             spoken = normalize_speech_text(text, lang)
             if not spoken:
                 raise VoiceError("invalid_text", "Send text to speak.", 422)
+            # 5 steps: a sentence is ready in about 0.9 s on 4 CPU cores (8 steps took about 1.4 s).
             samples, _ = self.model.synthesize(spoken, voice_style=self.style, lang=lang,
-                                               speed=speed, total_steps=8, verbose=False)
+                                               speed=speed, total_steps=int(os.getenv("TTS_STEPS", "5")), verbose=False)
             pcm = (np.clip(samples.flatten(), -1, 1) * 32767).astype("<i2").tobytes()
             output = io.BytesIO()
             with wave.open(output, "wb") as wav:
@@ -113,7 +114,11 @@ class LocalVoice:
                 if not supported:
                     raise VoiceError("language_unavailable", "Could not identify the spoken language.", 422)
                 detected = max(supported, key=lambda item: item[1])[0]
-            segments, _ = self.model.transcribe(samples, language=detected, task="transcribe", beam_size=5,
+            # The language given (the phone sends the app's language): about 2.5 s on 8 cores instead of about 6 s
+            # for "auto" (auto runs the model twice). Beam 5 + hints for the app's own words ("narration" was
+            # heard as "variation") cost about the same time as beam 1 in tests.
+            segments, _ = self.model.transcribe(samples, language=detected, task="transcribe",
+                beam_size=int(os.getenv("STT_BEAM_SIZE", "5")), hotwords=os.getenv("STT_HOTWORDS", "Aether, narration") or None,
                 vad_filter=True, condition_on_previous_text=False, vad_parameters={"min_silence_duration_ms": 300})
             return " ".join(segment.text.strip() for segment in segments).strip(), detected
         finally:

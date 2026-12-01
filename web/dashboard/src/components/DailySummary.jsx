@@ -25,6 +25,63 @@ export function summarySentence(day) {
   return text;
 }
 
+const STORY_LANGUAGES = [['en', 'EN', 'English'], ['ar', 'AR', 'Arabic'], ['fr', 'FR', 'French']];
+const STORY_KEY = 'aether.storyLanguage';
+const STORY_NOTE = {
+  quota: "The AI's daily limit is reached, so today's paragraph can't be written right now.",
+  no_ai: 'No AI key is set, so today can only be shown as numbers.',
+  failed: "The AI couldn't write today's paragraph. It will try again in a minute.",
+};
+
+// The caregiver's chosen paragraph language, remembered in this browser only.
+function savedLanguage() {
+  try { const value = window.localStorage.getItem(STORY_KEY); return ['en', 'ar', 'fr'].includes(value) ? value : 'en'; }
+  catch { return 'en'; }
+}
+
+// "Today, in words": the AI-written paragraph (GET /api/v1/summary/story). Used by DailySummary.
+function DayStory({ refreshKey }) {
+  const [language, setLanguage] = useState(savedLanguage);
+  const [state, setState] = useState({ loading: true, language: null, story: null, status: null, writtenAt: null, error: null });
+
+  useEffect(() => {
+    let live = true;
+    // A paragraph in another language is hidden while the new one loads (never shown with the wrong direction).
+    setState((current) => ({ ...current, loading: true, ...(current.language === language ? {} : { story: null, status: null }) }));
+    safetyClient.summaryStory(language)
+      .then((body) => live && setState({ loading: false, language, story: body.story, status: body.status, writtenAt: body.written_at, error: null }))
+      .catch((error) => live && setState((current) => ({ ...current, loading: false, error: error.message })));
+    return () => { live = false; };
+  }, [language, refreshKey]);
+
+  // Switches the paragraph language and remembers it.
+  function choose(next) {
+    setLanguage(next);
+    try { window.localStorage.setItem(STORY_KEY, next); } catch { /* Private window: just not remembered. */ }
+  }
+
+  const written = state.writtenAt ? new Date(state.writtenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  return (
+    <div className="inset story" aria-live="polite" aria-busy={state.loading}>
+      <div className="story-head">
+        <span className="label">Today, in words</span>
+        <div className="segmented" role="group" aria-label="Paragraph language">
+          {STORY_LANGUAGES.map(([code, short, name]) => (
+            <button key={code} type="button" aria-pressed={language === code} aria-label={name} onClick={() => choose(code)}>{short}</button>
+          ))}
+        </div>
+      </div>
+      {state.story
+        ? <p className="story-text" lang={state.language} dir={state.language === 'ar' ? 'rtl' : 'ltr'}>{state.story}</p>
+        : <p className="sub">{state.error ? `Couldn't load the paragraph: ${state.error}`
+          : STORY_NOTE[state.status] ?? 'Writing today’s paragraph…'}</p>}
+      {state.story && state.status !== 'empty' && (
+        <p className="story-meta">Written by AI from today's questions and saved pictures{written ? ` · ${written}` : ''}. It can be wrong.</p>
+      )}
+    </div>
+  );
+}
+
 // Daily summary card on Overview (GET /api/v1/summary).
 export default function DailySummary() {
   const [state, setState] = useState({ loading: true, error: null, day: null });
@@ -52,6 +109,7 @@ export default function DailySummary() {
       {day && (
         <>
           <p className="summary-sentence">{summarySentence(day)}</p>
+          <DayStory refreshKey={`${day.questions}-${day.sessions}-${day.sos_alerts}-${day.camera_minutes}`} />
           <dl className="summary-stats">
             <div className="inset"><dt className="label">Questions</dt><dd>{day.questions}</dd></div>
             <div className="inset"><dt className="label">Unsure</dt><dd>{day.unsure_answers}</dd></div>

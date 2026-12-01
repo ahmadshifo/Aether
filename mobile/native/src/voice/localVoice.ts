@@ -149,7 +149,7 @@ export class LocalVoice {
       events.error(code);
     } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true });
     // Questions on every phone (iPhone and Android) are heard by the laptop's Whisper speech model
-    // (lang=auto), which detects English, Arabic or French by itself. Asked for Android too on
+    // in the app's language (EN, AR or FR; see the stt request below). Asked for Android too on
     // 2026-12-01, so both phones behave the same. If the laptop voice is unreachable, the phone's own
     // recognizer takes over below. Speaking always uses the local voice model (speak above).
     // Talking over an answer keeps the local capture: system dictation can replace the iOS audio
@@ -212,13 +212,15 @@ export class LocalVoice {
       void (async () => {
         await release();
         if (stopped) return;
-        const response = await this.request('stt?lang=auto', { method: 'POST', signal: pending.signal,
+        // The app's language is sent: Whisper then runs once (about 2 s) instead of guessing the
+        // language first (lang=auto ran it twice, about 6 s). Switch EN / ع / FR to change it.
+        const response = await this.request(`stt?lang=${language}`, { method: 'POST', signal: pending.signal,
           headers: { 'Content-Type': 'audio/wav' }, body: wav!.buffer as ArrayBuffer }, 60000);
         const result = await response.json();
         if (stopped || signal.aborted) return;
         if (!['en', 'ar', 'fr'].includes(result.lang) || typeof result.text !== 'string') throw Error('invalid_transcript');
         this.restored();
-        // Whisper detects the spoken language itself (lang=auto).
+        // The answer comes back in the language Whisper heard (the app's language).
         if (result.text.trim()) events.result(result.text, true, undefined, result.lang);
         if (!stopped && !signal.aborted) events.end();
       })().catch(() => { if (!stopped) void fail(); });

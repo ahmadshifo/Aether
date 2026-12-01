@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -19,10 +20,10 @@ from database.validation import as_utc, as_uuid, validate_embedding, video_milli
 from .caption_service import get_caption
 from .embedding_service import (DEFAULT_MODEL, EmbeddingResult, EmbeddingService,
                                 EmbeddingAuthenticationError, EmbeddingConfigurationError,
-                                EmbeddingRateLimitError, build_frame_description)
+                                EmbeddingRateLimitError, EmbeddingServiceError, build_frame_description)
 from .frame_extractor import ExtractedFrame, FrameExtractor
 from .frame_selector import FrameSelector
-from .object_detector import (VisionService, VisionAuthenticationError,
+from .object_detector import (VisionAuthenticationError,
                               VisionConfigurationError, VisionRateLimitError)
 from .ocr_service import (OCRResult, OCRService, OCRAuthenticationError,
                          OCRConfigurationError, OCRRateLimitError)
@@ -154,6 +155,9 @@ class MultimediaPipeline:
         self.extractor_factory = frame_extractor
         self.clock = clock or (lambda: datetime.now(UTC))
         self.mocked = bool(mocked)
+        # What the last saved frame was stored with (text, objects, caption, vector). Kept in RAM only, so the live
+        # memory can give similar frames of the same scene the same description (live_service.py).
+        self.last_saved = None
 
     # A live frame from the phone. Called by live_service.CombinedLivePipeline.
     def process_live_frame(self, image, session_id, *, captured_at, source_frame_index, elapsed_ms, dry_run=False):
@@ -202,8 +206,19 @@ class MultimediaPipeline:
             description = build_frame_description(ocr.text, vision.objects, caption)
             vector = model = None
             # No embedding service configured (e.g. Gemini captions only): save the frame without a vector.
+            embedding = None
             if description and getattr(self.embedding, "available", True):
-                embedding = self.embedding.embed_frame(ocr_text=ocr.text, objects=vision.objects, caption=caption)
+                try:
+                    embedding = self.embedding.embed_frame(ocr_text=ocr.text, objects=vision.objects, caption=caption)
+                except EmbeddingServiceError as error:
+                    # Live memory (best_effort): a missing search vector is never a reason to lose the frame,
+                    # e.g. when the free Gemini quota is used up. Batch runs stay fail-closed.
+                    if not getattr(self.embedding, "best_effort", False):
+                        raise
+                    logging.getLogger("multimedia.pipeline").warning(
+                        "Saved frame without a search vector (%s)", type(error).__name__)
+            if embedding is not None or (description and not getattr(self.embedding, "best_effort", False)
+                                         and getattr(self.embedding, "available", True)):
                 if not isinstance(embedding, EmbeddingResult) or embedding.dimensions != 1536 or embedding.source_text != description:
                     raise ValueError("Invalid Task 9 embedding result.")
                 vector = validate_embedding(embedding.embedding, embedding.model)
@@ -224,6 +239,8 @@ class MultimediaPipeline:
                 outcome.frame_id = str(as_uuid(identifier, "frame_id"))
                 outcome.stages[stage] = "success"
                 outcome.status = "saved"
+                self.last_saved = {"ocr_text": ocr.text, "objects": list(vision.objects), "caption": caption,
+                                   "embedding": vector, "embedding_model": model}
         except Exception as error:
             outcome.status = "failed"
             outcome.error_stage, outcome.error_type = stage, type(error).__name__
@@ -303,10 +320,11 @@ def main(argv=None):
             from .pipeline_demo import MockOCR, MockVision, MockEmbedding
             ocr, vision, embedding = MockOCR(), MockVision(), MockEmbedding()
         else:
-            ocr, vision, embedding = OCRService(), VisionService(), EmbeddingService()
+            from .gemini_vision import from_settings
             # Constructors make no requests. Fail before any billable work if
             # credentials are absent, using existing service configuration.
-            if not ocr._api_key or not vision._api_key or not embedding._api_key:
+            ocr, vision, embedding = OCRService(), from_settings(), EmbeddingService()
+            if not ocr._api_key or not embedding._api_key:
                 raise ValueError("Configured provider keys are required for --live.")
         context = Database() if args.execute or args.live else nullcontext(None)
         with context as database:

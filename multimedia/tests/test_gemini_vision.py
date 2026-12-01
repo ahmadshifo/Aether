@@ -101,14 +101,17 @@ def test_a_captioned_frame_is_saved_without_a_search_vector():
     assert saved.embedding is None and saved.embedding_model is None
 
 
-def test_analysis_services_use_gemini_for_captions_without_an_openai_key(monkeypatch):
+def test_analysis_services_use_gemini_for_captions_and_search_vectors(monkeypatch):
     from processing import live_service
-    keys = {"GEMINI_API_KEY": "g", "OPENAI_API_KEY": "", "OCR_SERVICE_URL": ""}
+    keys = {"GEMINI_API_KEY": "g", "OCR_SERVICE_URL": ""}
     monkeypatch.setattr(live_service, "setting", lambda name, default: keys.get(name, default))
     ocr, vision, embedding, real = live_service.analysis_services()
-    assert isinstance(vision, GeminiVisionService) and isinstance(embedding, NoAIEmbedding) and real
+    from processing.embedding_service import EmbeddingService
+    assert isinstance(vision, GeminiVisionService) and isinstance(embedding, EmbeddingService) and real
+    assert embedding.best_effort  # a failed search vector never loses a live frame
     keys["GEMINI_API_KEY"] = ""
-    assert isinstance(live_service.analysis_services()[1], live_service.NoAIVision)
+    services = live_service.analysis_services()
+    assert isinstance(services[1], live_service.NoAIVision) and isinstance(services[2], NoAIEmbedding)
 
 
 def test_reading_text_can_be_switched_off_while_keeping_the_local_ocr_key(monkeypatch):

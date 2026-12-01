@@ -207,6 +207,7 @@ test('Stop during named-object capture drops the late image, speech and History'
 for (const question of ['Where are my keys?', 'Is there a chair?', 'What colour is the door?', 'وين المفاتيح؟']) {
   test(`every camera question sends the depth snapshot so the answer can say how far things are: ${question}`, async t => {
     const h = await session(t);
+    h.read({ timestampMs: Date.now(), centerM: 1.5, nearM: 1.4 });   // the depth camera is measuring
     await h.say(question);
     assert.equal(h.photos(), 1);
     assert.equal(h.requests.length, 1);
@@ -317,6 +318,7 @@ test('turning off automatic warnings still permits an explicit distance question
 for (const [lang, question] of [['en', "What's in front of me?"], ['ar', 'شو قدامي؟'], ['fr', "Qu'est-ce qu'il y a devant moi ?"]]) {
   test(`a ${lang} scene question also sends the depth snapshot so the answer can say the distance`, async t => {
     const h = await session(t, lang);
+    h.read({ timestampMs: Date.now(), centerM: 1.5, nearM: 1.4 });   // the depth camera is measuring
     await h.say(question);
     assert.equal(h.photos(), 1);
     assert.equal(h.requests.length, 1);
@@ -345,4 +347,12 @@ test('an on-phone reading under one meter is said in centimeters', async t => {
   h.read({ timestampMs: Date.now(), centerM: .84, nearM: .84 });
   await h.say('How far is it?');
   assert.match(h.spoken.at(-1).text, /about 80 centimeters/);
+});
+
+test('while the depth camera is not measuring, a question is asked at once without waiting for a depth picture', async t => {
+  const h = await session(t);                       // no reading: ARCore not tracking yet
+  await h.say('What is in front of me?');
+  assert.equal(h.photos(), 0);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].depth, undefined);
 });
