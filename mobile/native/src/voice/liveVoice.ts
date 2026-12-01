@@ -6,12 +6,16 @@ import { wav16 } from './pcm';
 import { playWav } from './playback';
 import type { Language } from '../shared/types';
 
+// Spoken notices for caregiver calls.
 export const liveCopy = {
  en: { speaking: 'Your caregiver is on a live call. Talk normally, they can hear you. To ask Aether again, tap End live voice.', active: 'Caregiver call · Assistant paused', end: 'End live voice', failed: 'Live voice unavailable. Check the connection and install the latest app build.' },
  ar: { speaking: 'مقدّم الرعاية معك في مكالمة مباشرة. تكلّم بشكل طبيعي، فهو يسمعك. لسؤال إيثر مجدداً، اضغط إنهاء الصوت المباشر.', active: 'مكالمة مقدّم الرعاية · المساعد متوقف مؤقتاً', end: 'إنهاء الصوت المباشر', failed: 'الصوت المباشر غير متاح. تحقق من الاتصال وحدّث التطبيق.' },
  fr: { speaking: 'Votre accompagnant est en appel avec vous. Parlez normalement, il vous entend. Pour reprendre avec Aether, appuyez sur Terminer la voix en direct.', active: 'Appel de l’accompagnant · Assistant en pause', end: 'Terminer la voix en direct', failed: 'Voix en direct indisponible. Vérifiez la connexion et mettez à jour l’application.' },
 };
 
+// ---------- caregiver calls on the phone ----------
+
+// Waits for a dashboard call and connects the two-way audio. Used by Account.tsx.
 export class LiveVoiceReceiver {
   private stopped = false;
   private call?: string;
@@ -27,12 +31,18 @@ export class LiveVoiceReceiver {
   private mic?: { getTracks(): { stop(): void }[]; getAudioTracks(): unknown[] };
   constructor(private origin: string, private sessionId: string, private language: () => Language,
     private begin: () => Promise<boolean>, private ended: () => void, private failed: (text: string) => void) {}
+
+  // Calls the live-voice API.
   private async request(path: string, method = 'POST') {
     const response = await boundedFetch(this.origin+'/api/v1/live-voice'+path,{method,credentials:'include'},5000,nativeFetch);
     if (!response.ok) throw Error('live_voice_failed');
     return response.json();
   }
+
+  // Starts waiting for calls.
   start() { void this.poll(); }
+
+  // Checks for an incoming call every few seconds.
   private async poll() {
     try {
       if (!this.call && !this.stopped && !this.closing) {
@@ -42,6 +52,8 @@ export class LiveVoiceReceiver {
     } catch { if (this.call) { this.failed(liveCopy[this.language()].failed); this.end(); } }
     finally { if (!this.stopped) this.pollTimer=setTimeout(() => void this.poll(),1000); }
   }
+
+  // Joins a call: ticket, signal socket, WebRTC audio.
   private async connect(id: string) {
     this.call=id;
     const current=() => !this.stopped && this.call===id;
@@ -122,6 +134,8 @@ export class LiveVoiceReceiver {
       mic.getAudioTracks().forEach(track => peer.addTrack(track,mic));
     } catch { if (__DEV__) console.warn('Aether live voice: microphone unavailable, caregiver is still heard'); }
   }
+
+  // Hangs up and releases audio.
   end = () => {
     const id=this.call;this.call=undefined;
     clearInterval(this.ping);clearTimeout(this.deadline);clearInterval(this.statsTimer);
@@ -137,9 +151,12 @@ export class LiveVoiceReceiver {
     })();
     return this.ending;
   };
+
+  // Stops waiting for calls.
   stop() {this.stopped=true;clearTimeout(this.pollTimer);this.end();}
 }
 
+// The short sound when a call starts.
 export async function liveChime() {
   if(!memoryAudio) return;
   // 0.2 s tone, then 0.4 s silence. Android only starts a streamed sound once its buffer is full, so the

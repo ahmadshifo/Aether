@@ -25,6 +25,7 @@ from app.media import router as media_router
 from app.obstacle import router as obstacle_router
 
 
+# Startup: checks the database, creates tables and starts the call cleanup loop.
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
@@ -46,11 +47,17 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Web AI Service", lifespan=lifespan)
 
 
+# ---------- request guard ----------
+
+# Stamps when /ask and /obstacle arrive and limits their body size. Added to the app below.
 class BoundAskBody:
     """Timestamp before reading the body/auth and bound snapshot memory, including chunked uploads."""
+
+    # Keeps the wrapped app.
     def __init__(self, app):
         self.app = app
 
+    # Runs for every request; only /ask and /obstacle POSTs are checked.
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["path"] not in ("/api/v1/ask", "/api/v1/obstacle") or scope["method"] != "POST":
             return await self.app(scope, receive, send)
@@ -69,6 +76,7 @@ class BoundAskBody:
             if not message.get("more_body", False):
                 break
 
+        # Gives the already-read body back to FastAPI.
         async def replay():
             nonlocal body
             if body is None:
@@ -95,11 +103,15 @@ app.include_router(media_router)
 app.include_router(obstacle_router)
 
 
+# ---------- error replies ----------
+
+# Turns an ApiError into {error:{code,message}}.
 @app.exception_handler(ApiError)
 async def api_error(_: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse({"error": {"code": exc.code, "message": exc.message}}, status_code=exc.status_code)
 
 
+# Turns a bad request body into a 400 {error:{code,message}} naming the field.
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
     field = ".".join(str(part) for part in exc.errors()[0]["loc"][1:]) or "body"

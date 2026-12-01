@@ -18,15 +18,19 @@ const HAND_SIZE = 7;
 const NO_CAPTION = 'Not described yet';
 const NO_TEXT = 'No text read yet.';
 const NO_OBJECTS = 'No objects listed yet.';
+
+// A frame's caption, or a placeholder.
 const describe = (frame) => frame.caption || NO_CAPTION;
 
 // Every word must appear in the description, the read text or the objects.
+// True if the frame's caption, objects or read text contain the search words.
 function matches(frame, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const haystack = [describe(frame), frame.ocr_text, ...frame.objects].join(' ').toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
 
+// A saved frame's image (faces already blurred).
 function FrameImage({ frame, alt = '' }) {
   return (
     <img src={memoryClient.imageUrl(frame.frame_id)} alt={alt} loading="lazy" draggable={false}
@@ -34,6 +38,7 @@ function FrameImage({ frame, alt = '' }) {
   );
 }
 
+// One frame card in the grid.
 function Card({ frame }) {
   return (
     <>
@@ -44,6 +49,9 @@ function Card({ frame }) {
   );
 }
 
+// ---------- page ----------
+
+// Visual memory page (/memory): saved frames, search, and one frame in detail.
 export default function VisualMemory() {
   const { frameId } = useParams();
   const [query, setQuery] = useState('');
@@ -75,6 +83,8 @@ export default function VisualMemory() {
   const at = Math.max(0, results.indexOf(selected));
   const start = Math.min(Math.max(0, at - Math.floor(HAND_SIZE / 2)), Math.max(0, results.length - HAND_SIZE));
   const hand = results.slice(start, start + HAND_SIZE);
+
+  // Previous / next frame in the detail view.
   const step = (direction) => {
     if (!results.length) return;
     setSelectedId(results[(at + direction + results.length) % results.length].frame_id);

@@ -5,6 +5,9 @@
 // never starts an SOS by accident. Each SOS still waits 5 seconds and can be cancelled by voice.
 import type { Language } from '../shared/types.ts';
 
+// ---------- command names ----------
+
+// Every voice command the assistant understands. Handled in controller.ts command().
 export type Command = 'sos' | 'cancel' | 'repeat' | 'call' | 'battery' | 'internet' | 'time' | 'date' | 'examples' | 'slower' | 'faster' | 'where';
 
 // A plain phone call (not an emergency): "call Mom" / "اتصل بأحمد" / "appelle Marie". The last group is the name.
@@ -74,6 +77,9 @@ const NEAR_MISSES: Record<string, string> = {
 };
 const COMMAND_WORDS = ['camera', 'cancel', 'repeat', 'again', 'help', 'emergency', 'call'];
 
+// ---------- fixing misheard words ----------
+
+// How many letters differ between two words. Used by fixWord.
 function distance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
@@ -87,6 +93,7 @@ function distance(a: string, b: string) {
   return row[b.length];
 }
 
+// Corrects a slightly misheard command word (camra -> camera).
 function fixWord(word: string) {
   if (NEAR_MISSES[word]) return NEAR_MISSES[word];
   if (word.length < 4 || !/^[a-z']+$/.test(word)) return word;
@@ -97,13 +104,20 @@ function fixWord(word: string) {
 }
 
 /** Lower-cased, punctuation removed, spaces collapsed, near-miss command words fixed: "Camera of." -> "camera off". */
+
+// Lower-case text without punctuation.
 function plainText(text: string) {
   return text.toLocaleLowerCase().replace(/[.,!?؟،;:"“”«»]/g, ' ').replace(/[’`]/g, "'").replace(/\s+/g, ' ').trim();
 }
+
+// Clean text for matching. Used here and by controller.ts.
 export function normalize(text: string) {
   return plainText(text).split(' ').map(fixWord).join(' ');
 }
 
+// ---------- who to call ----------
+
+// The name after call ... in any language.
 function contactName(text: string, patterns: RegExp[]): string | null {
   const plain = plainText(text);
   for (const pattern of patterns) {
@@ -120,16 +134,24 @@ function contactName(text: string, patterns: RegExp[]): string | null {
 }
 
 /** The person (or number) in a plain "call Mom", or null when the sentence isn't a call. */
+
+// Call Mom -> Mom. Used by controller.ts.
 export function callContactName(text: string): string | null {
   return contactName(text, [CALL_EN, CALL_AR, CALL_FR]);
 }
 
 /** The person to call in an SOS like "I need help, call Mom" ("Mom"), or null for a plain "I need help". */
+
+// Help, call Mom -> Mom for an SOS. Used by controller.ts.
 export function sosContactName(text: string): string | null {
   return contactName(text, [SOS_CALL_EN, SOS_CALL_AR, SOS_CALL_FR]);
 }
 
 /** The command a spoken sentence is, or null when it is an ordinary question. */
+
+// ---------- detecting commands ----------
+
+// Which command a sentence is, or null for a normal question. Used by controller.ts listen().
 export function detectCommand(text: string): Command | null {
   const sentence = normalize(text);
   if (!sentence || sentence.split(' ').length > 10) return null;
@@ -147,6 +169,7 @@ export function detectCommand(text: string): Command | null {
 // commands such as "stop the camera" are handled separately.
 const STOP = /^(?:ok(?:ay)? |aether |hey aether )?(?:stop(?: it| talking| please| now)?|be quiet|quiet|enough|shut up|silence|that's enough|thank you stop|وقف|اوقف|أوقف|توقف|اسكت|خلص|بس|كفى|بيكفي|arr[êe]te(?: toi)?|stop|tais toi|silence|ça suffit|ca suffit)(?: please| s'il te pla[iî]t| من فضلك)?$/;
 
+// True for stop said while an answer plays.
 export function isStopPhrase(heard: string): boolean {
   const sentence = normalize(heard);
   return !!sentence && sentence.split(' ').length <= 4 && STOP.test(sentence);
@@ -158,12 +181,16 @@ export function isStopPhrase(heard: string): boolean {
  * ("close" for "closed"), since the recognizer often mishears the speaker slightly. A real question shares a few
  * words with the answer at most ("what is on my left" against "There is a chair on your left").
  */
+
+// True when the microphone just heard the app's own voice (not the user).
 export function isOwnVoice(heard: string, speaking: string): boolean {
   const sentence = normalize(heard);
   const words = sentence.split(' ').filter(word => word.length > 1);
   if (!words.length) return true;  // a single letter or noise: nothing the user said
   const reading = normalize(speaking).split(' ').filter(word => word.length > 1);
   if (` ${reading.join(' ')} `.includes(` ${words.join(' ')} `)) return true;
+
+  // First letters of a word, to compare loosely.
   const stem = (word: string) => word.slice(0, Math.max(3, Math.min(word.length, 4)));
   const found = words.filter(word => reading.some(read => read === word || (word.length > 3 && read.length > 3 && stem(read) === stem(word))));
   return found.length / words.length >= 0.75;
@@ -171,11 +198,15 @@ export function isOwnVoice(heard: string, speaking: string): boolean {
 
 /** During playback, noise or an unrelated declarative ASR fragment must not
  * cancel the answer. Normal listening still accepts any valid question text. */
+
+// True when speech during an answer is a new question, not noise.
 export function isInterruptingQuestion(text: string): boolean {
   return /^(?:(?:hey )?aether |please )?(?:what|where|when|who|why|how|which|is|are|can|could|do|does|read|describe|tell|look|qu['’]?est|quel|quelle|quels|quelles|où|ou|comment|combien|pourquoi|est ce|lis|lisez|décris|decris|dis moi|شو|وين|كيف|كم|قديش|هل|ما|ماذا|أين|اين|اقرأ|اقرا|وصف)(?:\s|['’-]|$)/iu.test(normalize(text));
 }
 
 /** Seconds the user has to say "cancel" before an SOS is sent. */
+
+// Seconds the user has to cancel an SOS.
 export const SOS_DELAY_SECONDS = 5;
 
 /** What the phone says for each command, in the session's language. */

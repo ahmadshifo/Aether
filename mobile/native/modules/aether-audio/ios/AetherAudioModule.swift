@@ -3,6 +3,7 @@ import AVFoundation
 
 // Capture and playback share a voice-processing graph, including its echo
 // reference. AVAudioPlayer outside that graph was treated as "other audio".
+// iPhone audio for the app: records the microphone and plays WAV answers. Used by voice/localVoice.ts.
 public class AetherAudioModule: Module {
   // AVAudioSession activation and engine changes can block. Serialize all graph
   // ownership here, never on the UI thread or inside Apple's notification queue.
@@ -28,6 +29,7 @@ public class AetherAudioModule: Module {
   private var captureId: String?
   private var engineId: UUID?
 
+  // The functions and events JavaScript can use.
   public func definition() -> ModuleDefinition {
     Name("AetherAudio")
     Events("audio", "captureError", "playbackStarted")
@@ -100,10 +102,13 @@ public class AetherAudioModule: Module {
     }
   }
 
+  // Stops recording.
   private func stopCapture() {
     captureLock.lock(); captureId = nil; captureLock.unlock()
     releaseIdleEngine()
   }
+
+  // Starts the audio engine if needed.
   private func ensureEngine() throws {
     if engine?.isRunning == true && !interrupted { return }
     let session = AVAudioSession.sharedInstance()
@@ -149,6 +154,8 @@ public class AetherAudioModule: Module {
     progressTimer = timer
     timer.resume()
   }
+
+  // Sends microphone audio to JavaScript.
   private func installCaptureTap(_ engine: AVAudioEngine, id: UUID) throws {
       let input = engine.inputNode
       let source = input.outputFormat(forBus: 0)
@@ -180,6 +187,8 @@ public class AetherAudioModule: Module {
         self.sendEvent("audio", ["capture_id": captureId, "pcm": data.base64EncodedString(), "rms": sqrt(sum / Double(count)), "samples": count])
       }
   }
+
+  // Plays the queued WAV.
   private func schedulePlayback() throws {
     guard let buffer = playbackBuffer, let player = player, let playbackId = playbackId else { return }
     let id = UUID(); scheduleId = id; scheduleOffset = playbackCursor
@@ -199,6 +208,8 @@ public class AetherAudioModule: Module {
     }
     player.play()
   }
+
+  // Recovers after the audio route changes (headphones, call).
   private func recoverConfiguration() {
     guard let engine = engine, !interrupted, recovery == nil else { return }
     captureLock.lock(); let capturing = captureId != nil; captureLock.unlock()
@@ -231,6 +242,8 @@ public class AetherAudioModule: Module {
     recovery = work
     audioQueue.asyncAfter(deadline: .now() + 0.25, execute: work)
   }
+
+  // Reports an audio failure.
   private func failAudio() {
     let pending = playbackPromise; playbackPromise = nil
     captureLock.lock(); let failedCapture = captureId; captureId = nil; captureLock.unlock()
@@ -238,6 +251,8 @@ public class AetherAudioModule: Module {
     pending?.reject("audio_playback", "The audio device could not recover.")
     if let id = failedCapture { sendEvent("captureError", ["capture_id": id]) }
   }
+
+  // Stops the engine when nothing uses it.
   private func releaseIdleEngine() {
     captureLock.lock()
     let idle = captureId == nil && playbackId == nil
@@ -257,6 +272,8 @@ public class AetherAudioModule: Module {
       engine = nil; player = nil; speed = nil; duplex = false
     }
   }
+
+  // Phone call or Siri interrupted audio.
   private func interruption(type: UInt, options: UInt) {
     guard let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
     if kind == .began {
@@ -270,9 +287,13 @@ public class AetherAudioModule: Module {
       recoverConfiguration()
     }
   }
+
+  // Gives the speaker back.
   private func releaseSpeaker() {
     try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none)
   }
+
+  // Stops playing.
   private func stopPlayback() {
     // stop() also triggers the node's completion; invalidate ownership first.
     playbackId = nil; playbackBuffer = nil; playbackCursor = 0; scheduleId = UUID()

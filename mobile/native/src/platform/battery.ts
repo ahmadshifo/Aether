@@ -5,7 +5,10 @@
 // warnings are simply skipped.
 import { requireOptionalNativeModule } from 'expo';
 
+// A native listener handle.
 type Subscription = { remove(): void };
+
+// The parts of expo-battery the app uses.
 type NativeBattery = {
   getBatteryLevelAsync?(): Promise<number>;
   getBatteryStateAsync?(): Promise<number>;
@@ -16,6 +19,8 @@ type NativeBattery = {
 const CHARGING = 2, FULL = 3;
 
 /** The battery right now ("what's my battery?"), or null when this build can't read it. */
+
+// The battery level and charging now. Used by controller.ts.
 export async function readBattery(): Promise<{ level: number; charging: boolean } | null> {
   const battery = requireOptionalNativeModule<NativeBattery>('ExpoBattery');
   if (!battery?.getBatteryLevelAsync || !battery.getBatteryStateAsync) return null;
@@ -31,6 +36,8 @@ export async function readBattery(): Promise<{ level: number; charging: boolean 
  * Calls `listener(level 0..1, charging)` now and whenever the level or charging changes.
  * Returns a function that stops watching.
  */
+
+// Calls back when the level or charging changes. Used by controller.ts.
 export function watchBattery(listener: (level: number, charging: boolean) => void): () => void {
   const battery = requireOptionalNativeModule<NativeBattery>('ExpoBattery');
   if (!battery?.addListener || !battery.getBatteryLevelAsync || !battery.getBatteryStateAsync) return () => {};

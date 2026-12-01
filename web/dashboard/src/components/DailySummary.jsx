@@ -7,12 +7,14 @@ const REFRESH_MS = 60000;
 const TOPIC = { reading: 'reading signs and text', finding: 'finding things', safety: 'checking the way',
   describing: 'describing what’s in front', other: 'other questions' };
 
+// "1 h 5 min" from minutes.
 function minutes(total) {
   const hours = Math.floor(total / 60);
   return hours ? `${hours} h ${total % 60} min` : `${total} min`;
 }
 
 // One sentence a caregiver can read at a glance.
+// The summary sentence at the top of the card. Tested on its own.
 export function summarySentence(day) {
   if (!day.questions) return day.camera_minutes ? `No questions yet today. The camera was on for ${minutes(day.camera_minutes)}.` : 'No activity yet today.';
   const parts = [`${day.questions} question${day.questions === 1 ? '' : 's'} today`];
@@ -23,6 +25,7 @@ export function summarySentence(day) {
   return text;
 }
 
+// Daily summary card on Overview (GET /api/v1/summary).
 export default function DailySummary() {
   const [state, setState] = useState({ loading: true, error: null, day: null });
 

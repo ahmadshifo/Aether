@@ -12,6 +12,7 @@ from api.routes import router
 from api.settings import ApiSettings
 
 
+# Starts live ingestion at startup.
 def _start_live(application):
     """Phone streams are read automatically (processing/live_service.py). Failures never stop the API."""
     from database.connection import Database
@@ -33,6 +34,7 @@ def _start_live(application):
         LOGGER.error("Live ingestion not started (%s).", type(error).__name__)
 
 
+# Builds the FastAPI app. Run by uvicorn api.main:app (npm start).
 def create_app(settings=None, *, clock=None, live=None) -> FastAPI:
     from processing.frame_memory import FrameMemory
     from processing.live_service import switch
@@ -40,6 +42,7 @@ def create_app(settings=None, *, clock=None, live=None) -> FastAPI:
     live = (settings is None and switch("MULTIMEDIA_INGEST")) if live is None else live
     settings = ApiSettings.from_env() if settings is None else settings
 
+    # Startup and shutdown: database, live ingestion.
     @asynccontextmanager
     async def lifespan(application):
         if live:
@@ -66,6 +69,7 @@ def create_app(settings=None, *, clock=None, live=None) -> FastAPI:
     application.state.keeper = None
     install_handlers(application)
 
+    # Adds safe headers to every reply.
     @application.middleware("http")
     async def safe_responses(request, call_next):
         try:

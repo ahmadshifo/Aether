@@ -1,16 +1,25 @@
 // Browser-compatible base64 helpers; no files or filesystem APIs.
+// ---------- audio helpers ----------
+
+// Base64 -> bytes.
 export function decode64(value: string): Uint8Array {
   const raw = atob(value);
   return Uint8Array.from(raw, char => char.charCodeAt(0));
 }
+
+// Bytes -> base64.
 export function encode64(value: Uint8Array): string {
   let raw = '';
   for (let i = 0; i < value.length; i += 8192) raw += String.fromCharCode(...value.subarray(i, i + 8192));
   return btoa(raw);
 }
+
+// Builds a 16 kHz WAV file from audio chunks. Sent to the laptop speech model.
 export function wav16(chunks: Uint8Array[]): Uint8Array {
   const size = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const wav = new Uint8Array(44 + size), view = new DataView(wav.buffer);
+
+  // Writes text into the WAV header.
   const text = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) wav[offset + i] = value.charCodeAt(i); };
   text(0, 'RIFF'); view.setUint32(4, 36 + size, true); text(8, 'WAVE'); text(12, 'fmt ');
   view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
@@ -25,6 +34,9 @@ export function wav16(chunks: Uint8Array[]): Uint8Array {
 // some (e.g. Galaxy A53) deliver normal speech around 0.006 RMS, others around 0.05.
 const SPEECH_MIN = 0.004, SPEECH_MAX = 0.015, ABOVE_NOISE = 3;
 
+// ---------- one spoken question ----------
+
+// Collects microphone audio until the user stops talking. Used by localVoice.ts.
 export class UtteranceBuffer {
   private chunks: Uint8Array[] = [];
   private leading: Uint8Array[] = [];
@@ -33,10 +45,15 @@ export class UtteranceBuffer {
   private silence = 0;
   // Background level, learned only from non-speech audio. Kept across utterances.
   private noise = 0.001;
+
+  // How loud counts as speech (adapts to the room).
   private get threshold() { return Math.min(SPEECH_MAX, Math.max(SPEECH_MIN, this.noise * ABOVE_NOISE)); }
   // Signal real speech before the final WAV/transcript is ready. A short noise
   // below the same 150 ms minimum used for transcription does not claim input.
+  // True once enough speech was heard.
   get hasSpeech() { return this.voiced >= 2400; }
+
+  // Adds audio; returns the finished WAV when the user stops talking.
   push(pcm: Uint8Array, rms: number): Uint8Array | null {
     const count = pcm.length / 2;
     const speech = rms >= this.threshold;
@@ -64,5 +81,7 @@ export class UtteranceBuffer {
     }
     return null;
   }
+
+  // Empties the buffer.
   clear() { this.chunks = []; this.leading = []; this.samples = 0; this.voiced = 0; this.silence = 0; }
 }

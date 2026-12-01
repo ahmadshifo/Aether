@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LiveVoiceSender } from '../services/liveVoiceClient';
+
+// Talk to user card on Overview: a live two-way voice call with the phone.
 export default function TalkToUser() {
   const [state,setState]=useState('Ended'), [error,setError]=useState(''), [level,setLevel]=useState(0);
   const sender=useRef(null);

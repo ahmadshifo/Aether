@@ -4,11 +4,15 @@ import { Button, Field, Mark, Notice, T, useUI } from '../components/ui';
 import { copies } from '../i18n/nativeCopy';
 import { validateAuth } from '../auth/authClient';
 import type { AuthController, AuthState } from '../auth/authController';
+
+// Log in / Sign up page. Rendered by App.tsx when signed out.
 export function AuthScreen({ state, auth, retry, connection, help }: { state: AuthState; auth?: AuthController; retry(): void; connection(): void; help(): void }) {
   const { language } = useUI(), { a, m, n } = copies(language);
   const [mode, setMode] = useState<'landing' | 'login' | 'signup'>('landing');
   const [name, setName] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState(''), [show, setShow] = useState(false), [invalid, setInvalid] = useState('');
   const pending = state.status === 'submitting', available = state.status === 'signed_out' || pending;
+
+  // Clears the form.
   const reset = () => { setPassword(''); setConfirmation(''); setShow(false); setInvalid(''); auth?.clearError(); };
   const error = available ? invalid || state.error : state.error;
   const errorText = n[error as keyof typeof n] as string || a.errors[error as keyof typeof a.errors] || a.errors.unavailable;

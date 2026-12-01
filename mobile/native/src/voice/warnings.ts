@@ -34,6 +34,8 @@ export const warningCopy: Record<Language, Record<Warning, string>> = {
  * The battery warning to say now, or null. `spoken` remembers what was said this session, so each level is
  * said once; charging back above 25 % lets the warnings come again later.
  */
+
+// Battery warning to say at 20 % and 10 % (once each). Used by controller.ts.
 export function batteryWarning(level: number, charging: boolean, spoken: Set<Warning>): Warning | null {
   if (!(level >= 0 && level <= 1)) return null;  // unknown level (emulator, or the reading failed)
   if (level > 0.25) { spoken.delete('battery20'); spoken.delete('battery10'); return null; }
@@ -47,6 +49,8 @@ export function batteryWarning(level: number, charging: boolean, spoken: Set<War
  * The connection warning when the video link changes, or null. `connected` is whether it has been connected
  * since the session (or the camera) started; a link that never connected gets "connectionFailed" once.
  */
+
+// Connection lost / back warning. Used by controller.ts.
 export function connectionWarning(previous: Transport, next: Transport, connected: boolean, lostSaid: boolean): Warning | null {
   if (previous === next) return null;
   if (next === 'connected') return lostSaid ? 'connectionBack' : null;

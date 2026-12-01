@@ -24,34 +24,46 @@ MAX_INPUT_BYTES = 8192
 ENV_FILE = Path(__file__).resolve().parents[1] / "api" / ".env"
 
 
+# ---------- errors ----------
+
+# Base of the embedding errors.
 class EmbeddingServiceError(RuntimeError):
     pass
 
 
+# No key or bad settings.
 class EmbeddingConfigurationError(EmbeddingServiceError):
     pass
 
 
+# The key was refused.
 class EmbeddingAuthenticationError(EmbeddingServiceError):
     pass
 
 
+# Network failure.
 class EmbeddingNetworkError(EmbeddingServiceError):
     pass
 
 
+# Took too long.
 class EmbeddingTimeoutError(EmbeddingServiceError):
     pass
 
 
+# Too many requests.
 class EmbeddingRateLimitError(EmbeddingServiceError):
     pass
 
 
+# Unreadable reply.
 class EmbeddingResponseError(EmbeddingServiceError):
     pass
 
 
+# ---------- helpers ----------
+
+# A vector and the model that made it.
 @dataclass(frozen=True)
 class EmbeddingResult:
     model: str
@@ -60,6 +72,7 @@ class EmbeddingResult:
     embedding: list[float] = field(repr=False)
 
 
+# Trimmed text or None.
 def _optional_text(value: str | None, name: str) -> str:
     if value is None:
         return ""
@@ -68,6 +81,7 @@ def _optional_text(value: str | None, name: str) -> str:
     return value.strip()
 
 
+# Used by embed_frame and live_service.
 def build_frame_description(ocr_text: str | None = None,
                             objects: list[str] | None = None,
                             caption: str | None = None) -> str:
@@ -89,6 +103,7 @@ def build_frame_description(ocr_text: str | None = None,
     return "\n".join(sections)
 
 
+# Checks the text to embed.
 def validate_text(text: str) -> str:
     if not isinstance(text, str):
         raise TypeError("Embedding input must be a text string.")
@@ -104,6 +119,7 @@ def validate_text(text: str) -> str:
     return text
 
 
+# Checks the vector is numbers.
 def _numeric_vector(vector) -> np.ndarray:
     if not isinstance(vector, (list, tuple, np.ndarray)):
         raise TypeError("Vector must be a list, tuple, or one-dimensional NumPy array.")
@@ -123,6 +139,7 @@ def _numeric_vector(vector) -> np.ndarray:
     return array
 
 
+# Used by search_service.py.
 def cosine_similarity(vector1, vector2) -> float:
     """Finite cosine in [-1, 1]; this is similarity, not a probability.
 
@@ -139,6 +156,7 @@ def cosine_similarity(vector1, vector2) -> float:
     return float(np.clip(np.dot(first, second), -1.0, 1.0))
 
 
+# Reads OpenAI's reply.
 def parse_embedding_response(response: CreateEmbeddingResponse, model: str, source_text: str) -> EmbeddingResult:
     try:
         if not isinstance(response, CreateEmbeddingResponse):
@@ -157,6 +175,9 @@ def parse_embedding_response(response: CreateEmbeddingResponse, model: str, sour
     return EmbeddingResult(model, EXPECTED_DIMENSIONS, source_text, vector.tolist())
 
 
+# ---------- service ----------
+
+# OpenAI text-embedding-3-small for search by meaning. Used by the pipeline and search.
 class EmbeddingService:
     """One request per explicit embedding operation; no OCR, vision, or storage.
 
@@ -165,6 +186,7 @@ class EmbeddingService:
     embed_frame means skipped empty metadata, never a fabricated zero vector.
     """
 
+    # Keeps the key, model and limits.
     def __init__(self, client=None, model: str | None = None,
                  dimensions: int | None = None, timeout_seconds: float = 30.0):
         try:
@@ -197,6 +219,7 @@ class EmbeddingService:
         self._api_key = os.environ.get("OPENAI_API_KEY", settings.get("OPENAI_API_KEY"))
         self._client = client
 
+    # A saved frame's text -> vector.
     def embed_frame(self, ocr_text: str | None = None, objects: list[str] | None = None,
                     caption: str | None = None) -> EmbeddingResult | None:
         description = build_frame_description(ocr_text, objects, caption)
@@ -204,9 +227,11 @@ class EmbeddingService:
             return None
         return self._embed_text(description)
 
+    # A search query -> vector.
     def embed_query(self, query: str) -> EmbeddingResult:
         return self._embed_text(query)
 
+    # Shared by both.
     def _embed_text(self, text: str) -> EmbeddingResult:
         text = validate_text(text)
         if self._client is None and (not self._api_key or not self._api_key.strip()):
@@ -236,6 +261,7 @@ class EmbeddingService:
             raise EmbeddingServiceError("OpenAI embedding request failed; provider details were suppressed.") from None
         return parse_embedding_response(response, self.model, text)
 
+    # One HTTP call.
     def _request(self, client, text: str) -> CreateEmbeddingResponse:
         return client.with_options(max_retries=0).embeddings.create(
             model=self.model, input=text, dimensions=self.dimensions,
@@ -243,6 +269,7 @@ class EmbeddingService:
         )
 
 
+# Command line: embed a text.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--caption")

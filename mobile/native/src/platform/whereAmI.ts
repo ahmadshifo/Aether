@@ -6,16 +6,20 @@ import type { Place } from '../voice/basics';
 import { duringPermission } from './permissions';
 
 type LocationModule = typeof import('expo-location');
+
+// Loads expo-location if this build has it.
 const load = (): LocationModule | undefined => {
   if (!requireOptionalNativeModule('ExpoLocation')) return;
   try { return require('expo-location') as LocationModule; } catch { return; }
 };
 
 // Control characters never reach the spoken answer.
+// Trims a place name.
 // eslint-disable-next-line no-control-regex
 const clean = (value: string | null | undefined) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
 
 // GPS and geocoding calls can't be cancelled; stop waiting for them when the signal aborts.
+// Stops waiting when the question is cancelled.
 function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal.aborted) { reject(Error('cancelled')); return; }
@@ -25,6 +29,7 @@ function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+// The current street and area (on the phone only). Used by controller.ts for Where am I?.
 export async function findPlace(signal: AbortSignal): Promise<Place> {
   const location = load();
   if (!location) return { status: 'unavailable' };

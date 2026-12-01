@@ -4,6 +4,7 @@ import { streamsClient } from './streamsClient.js';
 
 export const memoryClient = {
   // Saved, unexpired frames of one of this account's sessions, newest first (FrameMetadata from api-v1.yaml).
+  // A session's saved frames (multimedia API). Used by Visual memory.
   async frames(sessionId, limit = 100) {
     const params = new URLSearchParams({ session_id: sessionId, limit: String(limit) });
     const response = await fetch(`/api/v1/frames?${params}`, { credentials: 'same-origin', cache: 'no-store' });
@@ -16,6 +17,7 @@ export const memoryClient = {
   },
 
   // Every saved frame of this account's recent sessions, newest first. A session that fails to load is skipped.
+  // The newest saved frames across recent sessions. Used by Overview.
   async recentFrames() {
     const sessions = await streamsClient.recentSessions();
     const results = await Promise.allSettled(sessions.map((session) => this.frames(session.session_id)));
@@ -25,6 +27,7 @@ export const memoryClient = {
       .sort((a, b) => Date.parse(b.captured_at) - Date.parse(a.captured_at));
   },
 
+  // The image address of one frame. Used wherever a frame is shown.
   imageUrl(frameId) {
     return `/api/v1/frames/${frameId}/image`;
   },

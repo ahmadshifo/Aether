@@ -5,6 +5,7 @@ import java.util.Arrays;
 
 // Convert axial millimetres into radial metres using actual camera intrinsics. Raw
 // ARCore depth may be sparse; require several agreeing, confident pixels in each patch.
+// Reads distances from an ARCore depth image.
 final class DepthSampling {
     private final int w, h, depthRow, depthPixel, confidenceRow, confidencePixel;
     private final ByteBuffer depth, confidence;
@@ -23,8 +24,10 @@ final class DepthSampling {
         this.fx = fx; this.fy = fy; this.cx = cx; this.cy = cy; this.up = up;
     }
 
+    // Distance at a point (the centre).
     float center(float normalizedX, float normalizedY) { return patchRange(normalizedX, normalizedY, false); }
 
+    // The nearest reliable distance ahead.
     float near() {
         float nearest = Float.NaN;
         for (int j = 0; j < 7; j++) {
@@ -36,6 +39,7 @@ final class DepthSampling {
         return nearest;
     }
 
+    // Median distance in a small patch.
     private float patchRange(float nx, float ny, boolean forwardOnly) {
         int centerX = (int) (nx * w), centerY = (int) (ny * h);
         if (centerX < 3 || centerY < 3 || centerX + 3 >= w || centerY + 3 >= h || !(fx > 0 && fy > 0))

@@ -4,6 +4,7 @@ import re
 import unicodedata
 import httpx
 
+# True for "read the sign"-style questions. Used by assistant.describe.
 def is_reading(question):
     # Summary topic labels use substring matching; tool routing needs whole words
     # so "list objects" and "what colour is the sign" still use visual reasoning.
@@ -21,6 +22,7 @@ COPY = {
  'fr': ('Le texte est illisible. Rapprochez la caméra et gardez-la stable.', 'Aucun texte détecté. Dirigez la caméra vers le texte et rapprochez-la.'),
 }
 
+# Reads text in the picture with the local OCR container. Used by assistant.describe.
 def read(jpeg, language):
     try:
         with httpx.Client(timeout=30, trust_env=False) as client:

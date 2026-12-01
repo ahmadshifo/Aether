@@ -10,6 +10,7 @@ import { ContactLookupError } from './contactErrors';
 
 // Loads a package only when its native parts are in this build. The check must come first: in development, Metro
 // reports a failed package load as a crash even inside try/catch.
+// Loads a native module only if this build has it.
 function optional<T>(nativeNames: string[], load: () => T): T | undefined {
   if (!nativeNames.every(name => requireOptionalNativeModule(name))) return undefined;
   try { return load(); } catch { return undefined; }
@@ -17,12 +18,18 @@ function optional<T>(nativeNames: string[], load: () => T): T | undefined {
 const CONTACTS = ['ExpoContacts', 'ExpoContactsNext'];
 
 /** Flashlight on or off. It uses the system torch (not a camera), so it keeps shining during the call. */
+
+// Turns the flashlight on or off (SOS signal).
 export const torch = (on: boolean) => setTorch(on);
 
 /**
  * Asks once (when a session starts) for permission to place calls, so an SOS can call without a popup.
  * Resolves true when direct calls are allowed.
  */
+
+// ---------- calling ----------
+
+// Asks for permission to make calls (Android). Used by Account.tsx.
 export async function prepareEmergencyCall(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
   try {
@@ -39,6 +46,8 @@ export async function prepareEmergencyCall(): Promise<boolean> {
 }
 
 /** Calls the number directly when allowed (Android), otherwise opens the dialer with the number filled in. */
+
+// Calls a number. Used by controller.ts after an SOS.
 export async function callEmergencyNumber(number: string): Promise<void> {
   const launcher = optional(['ExpoIntentLauncher'], () => require('expo-intent-launcher') as typeof import('expo-intent-launcher'));
   if (Platform.OS === 'android' && launcher) {
@@ -52,6 +61,9 @@ export async function callEmergencyNumber(number: string): Promise<void> {
   await Linking.openURL(`tel:${number}`);
 }
 
+// ---------- contacts ----------
+
+// A contact name and number.
 export type PickedContact = { name: string; number: string };
 
 // The phone's own emergency contact. Samsung keeps the contacts chosen in Settings > Safety and emergency in a
@@ -64,17 +76,21 @@ type Phone = { number?: string; label?: string };
 type Contacts = typeof import('expo-contacts');
 
 /** Asks once (at session start) to read contacts, so an SOS can find the contact to call without a popup. */
+
+// Asks for contacts permission.
 export async function prepareContacts(): Promise<boolean> {
   const contacts = optional(CONTACTS, () => require('expo-contacts') as Contacts);
   if (!contacts) return false;
   try { return (await contacts.requestPermissionsAsync()).granted; } catch { return false; }
 }
 
+// The best number of a contact (mobile first).
 function bestNumber(phones: Phone[] | undefined) {
   const usable = (phones ?? []).filter(phone => phone.number?.trim());
   return (usable.find(phone => /mobile|cell|portable|جوال|خليوي/i.test(phone.label ?? '')) ?? usable[0])?.number ?? null;
 }
 
+// A contact with its name and best number.
 async function withNumber(contact: { getFullName(): Promise<string>; getPhones(): Promise<Phone[]> }): Promise<PickedContact | null> {
   const [name, phones] = await Promise.all([contact.getFullName().catch(() => ''), contact.getPhones().catch(() => [])]);
   const number = bestNumber(phones);
@@ -82,6 +98,8 @@ async function withNumber(contact: { getFullName(): Promise<string>; getPhones()
 }
 
 /** The phone's emergency contact: someone in an "ICE"/"Emergency" contacts group, else a contact named so. */
+
+// The contact marked as emergency/ICE.
 async function emergencyContact(contacts: Contacts): Promise<PickedContact | null> {
   try {
     for (const group of await contacts.Group.getAll()) {
@@ -107,6 +125,8 @@ async function emergencyContact(contacts: Contacts): Promise<PickedContact | nul
  * the user's emergency contact (see emergencyContact). Null only when no visible contact matches.
  * Access and native failures remain distinct so the caller can explain how to recover.
  */
+
+// Finds a contact by name, or the emergency contact. Used by controller.ts.
 export async function findPhoneContact(name: string | null): Promise<PickedContact | null> {
   const contacts = optional(CONTACTS, () => require('expo-contacts') as Contacts);
   if (!contacts) throw new ContactLookupError('unavailable');
@@ -131,6 +151,7 @@ export async function findPhoneContact(name: string | null): Promise<PickedConta
   }
 }
 
+// How well a contact name matches the spoken name.
 function score(contactName: string, wanted: string) {
   const value = contactName.toLocaleLowerCase().trim();
   return value === wanted ? 3 : value.startsWith(wanted) ? 2 : value.includes(wanted) ? 1 : 0;

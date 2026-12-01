@@ -46,6 +46,7 @@ TEXT = {
 }
 
 
+# Turns a time string from the multimedia service into naive UTC. Used by build_alerts.
 def _parse(value: str | None) -> datetime | None:
     """ISO time from the multimedia service -> naive UTC, like the database's times."""
     if not value:
@@ -54,6 +55,7 @@ def _parse(value: str | None) -> datetime | None:
     return moment.astimezone(timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
 
 
+# Builds one alert (id, kind, title, text, since). Used by build_alerts and battery_alert.
 def _make(kind: str, session_id: str, since: datetime, level: str = "warning") -> dict:
     title, detail = TEXT[kind]
     # The id changes when a new problem starts, so a caregiver who pressed "Seen" still sees the next one.
@@ -61,6 +63,7 @@ def _make(kind: str, session_id: str, since: datetime, level: str = "warning") -
             "title": title, "detail": detail, "since": _iso(since), "session_id": session_id}
 
 
+# Low-battery alert from the phone's last report. Used by alerts().
 def battery_alert(device: dict | None, session_id: str, now: datetime) -> list[dict]:
     """A low-battery alert from the phone's latest report (red at 10 % or less)."""
     if not device or device["charging"] or device["battery"] > LOW_BATTERY:
@@ -71,6 +74,7 @@ def battery_alert(device: dict | None, session_id: str, now: datetime) -> list[d
     return [alert]
 
 
+# Decides which alerts are active (dark, frozen, no pictures, video lost, memory down). Used by alerts(); tested in tests/test_alerts.py.
 def build_alerts(now: datetime, session: dict | None, paused: bool, reaching: bool | None,
                  memory_online: bool, state: dict | None) -> list[dict]:
     """The rules, kept apart from the network so they can be tested.
@@ -102,6 +106,7 @@ def build_alerts(now: datetime, session: dict | None, paused: bool, reaching: bo
     return alerts
 
 
+# GET /api/v1/alerts: the amber banner on every dashboard page and the list on System status.
 @router.get("/alerts")
 def alerts(request: Request, user_id: str = Depends(signed_in_user_id)) -> dict:
     """This account's live problems, most urgent first. Empty when everything is fine."""

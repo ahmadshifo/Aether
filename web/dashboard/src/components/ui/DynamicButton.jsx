@@ -3,10 +3,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../ui.jsx';
 
 // state: 'idle' | 'busy' | 'done'; labels: { idle, busy, done }.
+// A button whose width follows its label (Connect / Connecting / Disconnect). Used on Live camera.
 export default function DynamicButton({ state = 'idle', labels, onClick, disabled = false, type = 'button' }) {
   const innerRef = useRef(null);
   const [width, setWidth] = useState(null);
   const label = labels[state];
+
+  // Measures the label's width.
   const measure = () => {
     if (innerRef.current) setWidth(Math.ceil(innerRef.current.getBoundingClientRect().width) + 2);
   };

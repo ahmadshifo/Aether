@@ -6,6 +6,8 @@ import { Platform } from 'react-native';
 import { localeLanguage, scriptLanguage, SWITCH_LOCALES } from './spokenLanguage';
 // Set when this phone's recognizer refused language switching once; it then listens in the app language only.
 let switchUnsupported = false;
+
+// Asks for microphone and speech permission.
 export async function prepareRecognition(signal: AbortSignal) {
   const module = loadRecognition();
   const current = await module.getPermissionsAsync();
@@ -14,6 +16,8 @@ export async function prepareRecognition(signal: AbortSignal) {
   if (signal.aborted) return;
   if (!permission.granted || !module.isRecognitionAvailable()) throw Error('recognition_denied');
 }
+
+// Listens with the phone's own speech recognizer. Used by localVoice.ts and wakeWord.ts.
 export async function recognize(language: Language, events: RecognitionEvents, signal: AbortSignal, options:{continuous?:boolean;onDevice?:boolean;phrases?:string[];wakeAlternative?:(text:string)=>boolean;autoLanguage?:boolean}={}): Promise<() => Promise<void>> {
   await prepareRecognition(signal);
   if (signal.aborted) return async () => {};

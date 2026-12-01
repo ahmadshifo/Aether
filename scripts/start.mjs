@@ -28,6 +28,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const lan = selectLanHost(os.networkInterfaces(), process.env.AETHER_LAN_HOST || undefined);
 const host = lan.address;
 
+// True once the Docker services (MySQL, voice, OCR, storage) answer.
 async function dockerReady() {
   for (const port of [Number(process.env.MYSQL_PORT || 3307), 9000, 8001, 8004]) {
     if (!await isUp(port)) continue;
@@ -83,6 +84,7 @@ const services = [
 ];
 
 // Labels each line of a service's output with its name.
+// Prints a service's output with its [name] in front.
 function labelled(name, stream, output) {
   let partial = '';
   stream.setEncoding('utf8');
@@ -94,6 +96,8 @@ function labelled(name, stream, output) {
 }
 
 const running = new Map();
+
+// Starts one service and keeps it in the running list.
 function run(service) {
   const child = spawn(service.command, {
     cwd: path.resolve(root, service.dir), shell: true, windowsHide: true,
@@ -113,6 +117,7 @@ function run(service) {
   });
 }
 
+// Ctrl+C: stops every service this script started.
 function stopAll() {
   console.log('Stopping app processes. Docker data and voice stay available; docker compose stop stops them safely.');
   for (const child of running.values()) spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });

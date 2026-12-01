@@ -5,6 +5,7 @@ import { Button, Mark, Row, T, useUI } from './ui';
 import type { Language } from '../shared/types';
 import { copies } from '../i18n/nativeCopy';
 // floatingFooter: the footer floats over the scrolling page (iPhone glass bar); otherwise it sits under it.
+// The page frame: top bar, scrolling content and bottom bar. Used by Account.tsx and App.tsx.
 export function Frame({ children, footer, languageChange, back, floatingFooter = true }: { children: React.ReactNode; footer?: React.ReactNode; languageChange(language: Language): void; back?: () => void; floatingFooter?: boolean }) {
   const { colors, language } = useUI();
   const [footerHeight, setFooterHeight] = useState(112), [keyboardVisible, setKeyboardVisible] = useState(false);

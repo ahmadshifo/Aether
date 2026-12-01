@@ -9,7 +9,12 @@ import { prepareRecognition, recognize } from './recognition';
 import { decode64, UtteranceBuffer } from './pcm';
 import { playWav } from './playback';
 
+// ---------- native audio module ----------
+
+// A native listener handle.
 type Subscription = { remove(): void };
+
+// The phone's own audio module (modules/aether-audio): record and play WAV.
 interface MemoryAudio {
   routeSpeaker?(enabled: boolean): Promise<void>;
   prepare(): Promise<boolean>;
@@ -19,7 +24,11 @@ interface MemoryAudio {
   stopPlayback(): Promise<void>;
   addListener(name: string, listener: (event: { pcm: string; rms: number; capture_id?: string; playback_id?: string }) => void): Subscription;
 }
+
+// The audio module, or null in Expo Go.
 export const memoryAudio = requireOptionalNativeModule<MemoryAudio>('AetherAudio');
+
+// The "local voice unavailable" notice in each language.
 export const localVoiceCopy = {
   en: 'Local voice is unavailable. Using your phone’s voice; you may need to repeat your question.',
   ar: 'الصوت المحلي غير متاح. نستخدم صوت الهاتف؛ قد تحتاج إلى إعادة السؤال.',
@@ -27,29 +36,44 @@ export const localVoiceCopy = {
 };
 
 /** Split an answer after its first sentence when both parts are long enough to be worth it. */
+
+// ---------- laptop voice ----------
+
+// Splits a long answer after its first sentence so speaking starts sooner. Used by speak().
 export function splitForSpeech(text: string): [string, string?] {
   const match = /^(.{20,}?[.!?؟。])\s+(\S.{15,})$/su.exec(text.trim());
   return match ? [match[1], match[2]] : [text];
 }
 
+// Speaks and listens with the laptop voice model (/api/v1/voice), falling back to the phone's voice. Used by Account.tsx.
 export class LocalVoice {
   private unavailableUntil = 0;
   private deviceOfflineUntil = 0;
   private announced = false;
   constructor(private origin: string, private fallbackNotice: (language: Language) => void,
     private unauthorized: () => void, private audio = memoryAudio, private onRestored?: () => void) {}
+
+  // True when the native audio module exists.
   get available() { return !!this.audio; }
+
+  // Switches to the phone's voice for 60 s and shows the notice once.
   private fallback(language: Language) {
     if (this.unavailableUntil <= Date.now()) this.unavailableUntil = Date.now() + 60000;
     if (!this.announced) { this.announced = true; this.fallbackNotice(language); }
   }
+
+  // The laptop voice works again: hide the notice.
   private restored() { if (this.announced) this.onRestored?.(); this.announced = false; }
+
+  // Calls /api/v1/voice/<path> on the backend.
   private async request(path: string, options: RequestInit, ms: number) {
     const result = await boundedFetch(`${this.origin}/api/v1/voice/${path}`, { credentials: 'include', ...options }, ms, nativeFetch);
     if (result.status === 401) this.unauthorized();
     if (!result.ok) throw Error('voice_unavailable');
     return result;
   }
+
+  // Asks for microphone permission.
   prepare = async (signal: AbortSignal) => {
     if (!this.audio) return prepareRecognition(signal);
     const granted = await duringPermission(async () => {
@@ -62,7 +86,11 @@ export class LocalVoice {
     }, signal);
     if (!signal.aborted && !granted) throw Error('recognition_denied');
   };
+
+  // Stops speaking.
   stopPlayback = async () => { await this.audio?.stopPlayback().catch(() => {}); };
+
+  // Gets the WAV from the laptop voice and plays it; null means use the phone voice.
   speak = async (text: string, language: Language, rate: number, onStart: () => void, signal: AbortSignal): Promise<'done' | 'cancelled' | null> => {
     if (signal.aborted) return 'cancelled';
     if (!this.audio || Date.now() < this.unavailableUntil) { this.fallback(language); return null; }
@@ -102,13 +130,16 @@ export class LocalVoice {
       this.restored();
       return result;
     } catch (error) {
-      if (__DEV__) console.warn('Aether voice: playback failed', error instanceof Error ? error.message : 'native error');
+      // Stopping the session cancels a download in progress: that is not the local voice failing.
       if (signal.aborted) return 'cancelled';
+      if (__DEV__) console.warn('Aether voice: playback failed', error instanceof Error ? error.message : 'native error');
       this.fallback(language); return null;
     } finally {
       subscription?.remove();
     }
   };
+
+  // Listens for a question (Android: phone recognizer; iPhone: laptop model) or for talk-over during an answer.
   recognize = async (language: Language, events: RecognitionEvents, signal: AbortSignal, options: { duringPlayback?: boolean } = {}): Promise<() => Promise<void>> => {
     const device = () => recognize(language, { ...events, error: code => {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;

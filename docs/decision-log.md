@@ -260,3 +260,62 @@ Record the date, owner, affected services, reason, and approved new contract ver
 - A Gemini reply slower than 3.5 s gets one backup copy of the request; the first answer wins
   (`GEMINI_HEDGE_SECONDS`, `web/ai-backend/app/vision_provider.py`). Slow answers use one extra request of quota.
 - iPhone part affects Member 1's app: needs Hassan's approval and a check on a real iPhone.
+
+## 2026-11-30 - Every camera question gets the measured distance (Member 2)
+
+- The phone now sends its depth snapshot (centre distance + small picture) with every camera question, not only
+  "what's in front of me?" (`mobile/native/src/session/controller.ts`). Before, "where are my keys?" or "is there a
+  chair?" never had a distance, so the answer could not say how far.
+- The backend adds the measured picture to every question about the current view (`web/ai-backend/app/depth.py`
+  `measured_picture`); questions about the past and distance questions are unchanged. Faces are blurred before it
+  leaves the laptop. Gemini still never guesses a distance: it gives the measured one only for the object at the
+  exact centre of the picture.
+- Phones without a depth reading (iPhones without LiDAR, Androids without ARCore depth) ask exactly as before.
+- Affects Member 1's app: needs Hassan's approval and a check on the Galaxy A53 and an iPhone Pro.
+
+## 2026-12-01 - Cleaner dashboard; card deck, defaults and full clear on the phone (Member 2)
+
+- Dashboard: System status and Overview no longer show team members, ports or "MediaMTX"; the "Print answer slip"
+  on Overview is removed (`ReceiptPrinter.jsx` deleted). Live camera and video errors use plain words.
+- Phone Home: the quick questions are one fanned, stacked deck on every phone (`components/QuestionDeck.tsx`,
+  `screens/questionDeckLayout.ts`). Before, it needed 390 dp, so a Samsung A53 (384 dp) got a plain scrolling row.
+  The chosen card lifts and turns dark; it animates only with decorative motion on.
+- "Hey Aether" and vibration are on from the first launch. Older installs that saved both off are turned on once
+  (`defaults: 2` in the saved preferences); after that the user's choice is kept.
+- Bug fix: Clear history in Settings only cleared the phone, so the questions stayed on the server and came back.
+  It now clears the account on the server and the phone, like the History page.
+- Not covered by any clear: saved camera frames (Visual memory). They are deleted after 24 hours; a "delete my
+  frames" action needs a delete endpoint in multimedia (ahmadshifo's approval).
+- Phone parts affect Member 1's app: need Hassan's approval and a check on the Galaxy A53 and an iPhone.
+
+## 2026-12-01 - Readability pass: a short comment over every function (Member 2)
+
+- Asked by Mhmd: every function and class in `web/`, `mobile/` (app, voice service, native modules) and
+  `multimedia/` (api, database, processing, OCR service) now has a one-line comment above it saying what it does
+  and where it is used, and files are split into parts with `# ---------- part ----------` lines.
+- Comments and blank lines only: no code changed. All tests still pass (backend, multimedia 879, phone 198 + 122),
+  phone tsc and lint clean, dashboard builds.
+- Not commented: test files (their test names already say what they check) and one-off helper scripts.
+- Touches Member 1's and Member 3's code: needs Hassan's and ahmadshifo's approval.
+
+## 2026-12-01 - Fix: camera on but the assistant "can't see anything" (Member 2, multimedia change)
+
+- Cause: the live reader (`multimedia/processing/video_capture.py`, PyAV) joins the phone's VP8 stream between
+  key frames. Those first packets can't be decoded, PyAV raised `InvalidDataError` on the first one, the reader
+  process died and reconnected, again and again (MediaMTX logs: RTSP read sessions of 1-2 s). No fresh picture
+  reached memory, so `/ask` waited ~10 s and answered "I can't see anything from your camera yet".
+- Fix: packets that can't be decoded yet are skipped until the next key frame (MediaMTX requests one from the
+  phone every few seconds), still bounded by the existing `read_timeout_seconds` deadline.
+- Test: `tests/test_video_capture.py` builds a real VP8 file that starts mid-stream; it failed before the fix
+  and passes now. All 880 multimedia tests pass.
+- Multimedia code (Member 3): needs ahmadshifo's approval.
+
+## 2026-12-01 - Phone UI: black-and-white Mono design on Home, Assistant and History (Member 2)
+
+- Built from the approved Option B Mono canvas (the newer mockups were not attached): Home hero card puts the face
+  beside the line and Start; the latest answer is one row (question, answer, time). History cards show a
+  TIME · LANG label, a not-sure tag, a bold question and the answer in a tinted box (amber when unsure).
+  The Assistant status card shows the face next to the Assistant title while a session runs.
+- Bottom bars unchanged: Android keeps ClassicBottomBar with the raised face; iPhone keeps GlassBottomBar with
+  the face inside, its fallback and Reduce Transparency support. Web dashboard untouched.
+- Presentation only; uses the existing theme tokens (light and dark) and handlers. Needs Hassan's approval.

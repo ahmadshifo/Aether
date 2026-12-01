@@ -20,6 +20,7 @@
 
 // This is the WebRTC video track's capture controller. ARKit owns the rear camera
 // throughout its lifetime. Preview and WHIP both consume the ARFrame color image.
+// iPhone LiDAR camera: colour to WebRTC and depth readings.
 @interface AetherLiDARCapture : CaptureController <ARSessionDelegate>
 @property (nonatomic, copy) void (^startup)(BOOL);
 @property (atomic, copy) NSDictionary *sample;
@@ -42,6 +43,7 @@
     BOOL _encoding;
 }
 
+// Sets up ARKit.
 - (instancetype)initWithSource:(RTCVideoSource *)source queue:(dispatch_queue_t)queue {
     if ((self = [super init])) {
         _source = source;
@@ -58,10 +60,12 @@
 
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; [_session pause]; }
 
+// App went to the background.
 - (void)background:(NSNotification *)note {
     dispatch_async(_queue, ^{ [self abandon]; });
 }
 
+// Starts ARKit.
 - (void)startCapture {
     if (_session || _retired) return;
     ARWorldTrackingConfiguration *config = [ARWorldTrackingConfiguration new];
@@ -75,6 +79,7 @@
     [_session runWithConfiguration:config];
 }
 
+// Stops ARKit.
 - (void)stopCapture {
     self.sample = nil;
     [self finishSnapshot:nil];
@@ -86,6 +91,7 @@
     if (startup) startup(NO);
 }
 
+// Finishes a snapshot.
 - (void)finishSnapshot:(NSDictionary *)value {
     RCTPromiseResolveBlock resolve = _snapshot;
     _snapshot = nil;
@@ -97,6 +103,7 @@
 
 // Only an explicit question arms a snapshot. Never hold an ARFrame while
 // encoding: the independent color CIImage owns just its source pixel buffer.
+// Takes a depth snapshot.
 - (void)requestSnapshot:(RCTPromiseResolveBlock)resolve started:(NSTimeInterval)start {
     const NSTimeInterval remaining = start + 1.2 - CACurrentMediaTime();
     if (!_session || _retired || _snapshot || _encoding || remaining <= 0) {
@@ -112,6 +119,7 @@
     });
 }
 
+// Encodes the snapshot JPEG.
 - (void)encodeFrame:(ARFrame *)frame center:(float)meters timestamp:(NSNumber *)timestamp {
     _encoding = YES;
     const NSUInteger request = _snapshotId;
@@ -152,6 +160,7 @@
     });
 }
 
+// Stops for good.
 - (void)abandon {
     if (_retired) return;
     _retired = YES;
@@ -165,14 +174,17 @@
              @"frameRate": @15, @"facingMode": @"environment", @"deviceId": @"aether-arkit-rear"};
 }
 
+// ARKit was interrupted.
 - (void)sessionWasInterrupted:(ARSession *)session {
     if (session == _session) [self abandon];
 }
 
+// ARKit failed.
 - (void)session:(ARSession *)session didFailWithError:(NSError *)error {
     if (session == _session) [self abandon];
 }
 
+// Each ARKit frame: send colour, update depth.
 - (void)session:(ARSession *)session didUpdateFrame:(ARFrame *)frame {
     if (session != _session) return; // delegate callbacks from a released track
     if (frame.timestamp - _lastColor >= 1.0/15.0 - .002) {
@@ -195,6 +207,7 @@
     [self updateDepth:frame];
 }
 
+// Measures centre and nearest distance.
 - (void)updateDepth:(ARFrame *)frame {
     self.sample = nil;
     const NSTimeInterval age = CACurrentMediaTime() - frame.timestamp;
@@ -240,6 +253,7 @@
 }
 @end
 
+// The module JavaScript uses (platform/depthCamera.ts).
 @interface AetherDepth : NSObject <RCTBridgeModule, RCTInvalidating>
 @end
 
@@ -347,6 +361,7 @@ RCT_EXPORT_METHOD(snapshot:(NSString *)streamId resolver:(RCTPromiseResolveBlock
     }
 }
 
+// Releases everything.
 - (void)invalidate {
     @synchronized (self) {
         _invalidated = YES;

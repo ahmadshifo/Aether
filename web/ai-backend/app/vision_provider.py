@@ -79,16 +79,21 @@ SCHEMA = {
 }
 
 
+# ---------- talking to Gemini ----------
+
+# Raised when Gemini can't answer (no_key, quota, failed). Turned into a spoken message by assistant.py.
 class VisionUnavailable(RuntimeError):
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
 
 
+# True when a Gemini key is set. Used by assistant.py, depth.py and status.py.
 def configured() -> bool:
     return os.getenv("AI_PROVIDER", "gemini").strip().lower() == "gemini" and bool(os.getenv("GEMINI_API_KEY", "").strip())
 
 
+# Used by build_request.
 def _when(seconds: float) -> str:
     """How long before the answer a picture was taken, in words the model can repeat."""
     if seconds <= 1:
@@ -100,6 +105,7 @@ def _when(seconds: float) -> str:
     return f"about {round(seconds / 3600)} hours ago"
 
 
+# The Gemini request: instructions, question and pictures. Used by ask().
 def build_request(question: str, language: str, pictures: list[tuple[bytes, float]], thinking: bool = True,
                   measured: tuple[bytes, str] | None = None) -> dict:
     """The Gemini request body. pictures: (JPEG bytes, seconds since it was taken), newest first.
@@ -124,6 +130,7 @@ def build_request(question: str, language: str, pictures: list[tuple[bytes, floa
     }
 
 
+# Used by ask(), history_answer.py and obstacle.py.
 def parse_response(body: dict) -> tuple[str, bool]:
     """(answer, uncertain) from Gemini's reply. Raises VisionUnavailable when there is no usable answer."""
     candidates = body.get("candidates") or []
@@ -142,6 +149,7 @@ def parse_response(body: dict) -> tuple[str, bool]:
     return answer, bool(data.get("uncertain", True))
 
 
+# One HTTP call to Gemini. Used by _race.
 def _post(model: str, key: str, body: dict, timeout: float) -> dict:
     request = urllib.request.Request(API.format(model=model), data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -155,6 +163,7 @@ HEDGE_SECONDS = float(os.getenv("GEMINI_HEDGE_SECONDS", "3.5"))
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
 
 
+# Used by generate().
 def _race(model: str, key: str, body: dict, timeout: float) -> dict:
     """_post, plus one backup copy of the request if the first is slow. The first success wins."""
     first = _pool.submit(_post, model, key, body, timeout)
@@ -172,12 +181,14 @@ def _race(model: str, key: str, body: dict, timeout: float) -> dict:
     raise error  # type: ignore[misc]
 
 
+# Camera question -> short answer. Used by assistant.describe.
 def ask(question: str, language: str, pictures: list[tuple[bytes, float]],
         measured: tuple[bytes, str] | None = None) -> tuple[str, bool]:
     """One short answer about the pictures, in the user's language."""
     return generate(lambda thinking: build_request(question, language, pictures, thinking, measured), parse_response)
 
 
+# Used by ask(), history_answer.py, depth.py and obstacle.py.
 def generate(make_body, parse):
     """Sends make_body(thinking) to Gemini within the time budget and returns parse(reply).
     Shared by camera questions (ask) and questions about the past (app/history_answer.py)."""

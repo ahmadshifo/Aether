@@ -5,6 +5,7 @@
 // - Daily summary: GET /api/v1/summary?tz_offset=<minutes>
 // - Phone battery: GET /api/v1/device
 
+// Calls the AI backend's safety routes and throws its error message.
 async function request(path, options = {}) {
   const response = await fetch(path, {
     credentials: 'same-origin', cache: 'no-store',
@@ -19,31 +20,37 @@ async function request(path, options = {}) {
 
 export const safetyClient = {
   // The number the phone calls after an SOS, or null when none is saved.
+  // GET /api/v1/settings: the SOS number. Used by Profile.
   async sosNumber() {
     return (await request('/api/v1/settings')).sos_number;
   },
 
   // Saves the number (an empty string clears it). Resolves to the cleaned number the phone will dial.
+  // PUT /api/v1/settings. Used by Profile.
   async saveSosNumber(number) {
     return (await request('/api/v1/settings', { method: 'PUT', body: JSON.stringify({ sos_number: number }) })).sos_number;
   },
 
   // This account's SOS alerts from the last 24 hours, unacknowledged first.
+  // GET /api/v1/sos. Used by SosAlerts.jsx.
   async alerts() {
     return (await request('/api/v1/sos')).alerts;
   },
 
   // Problems with the live camera right now, most urgent first (empty when all is well).
+  // GET /api/v1/alerts. Used by LiveAlerts.jsx.
   async liveAlerts() {
     return (await request('/api/v1/alerts')).alerts;
   },
 
   // "I'm on it": stops the alert on every dashboard signed in to this account.
+  // POST /api/v1/sos/{id}/ack. Used by SosAlerts.jsx.
   acknowledge(alertId) {
     return request(`/api/v1/sos/${alertId}/ack`, { method: 'POST' });
   },
 
   // The phone's battery as it last reported it during a session ({battery, charging, updated_at}), or null.
+  // GET /api/v1/device. Used by PhoneBattery.jsx.
   async device() {
     return (await request('/api/v1/device')).device;
   },

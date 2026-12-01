@@ -8,6 +8,8 @@ import { boundedFetch, probeBackend, validateEndpoints, type Endpoints } from '.
 import type { SessionState } from '../session/controller';
 import { nativeFetch } from '../platform/network';
 import { inspectTeamApi, unknownFeatures, type TeamFeatures } from '../services/teamApi';
+
+// Connection page: the laptop addresses and a test button.
 export function ConnectionScreen({ endpoints, onSave, session, signedIn }: { endpoints: Endpoints; onSave(value: Endpoints): void; session?: SessionState; signedIn: boolean }) {
   const { language, colors } = useUI(), { m, n } = copies(language);
   const transportLabel = session?.transport === 'connected' ? n.transportConnected : session?.transport === 'reconnecting' ? historyStreamCopy[language].reconnecting : session?.transport === 'failed' ? n.transportFailed : session?.transport === 'connecting' ? n.pending : session?.camera ? m.cameraPreview : m.off;
@@ -15,6 +17,8 @@ export function ConnectionScreen({ endpoints, onSave, session, signedIn }: { end
   const epoch = useRef(0); useEffect(() => () => { epoch.current++; }, []);
   const [features, setFeatures] = useState<TeamFeatures>(unknownFeatures);
   const edit = (patch: Partial<Endpoints>) => { epoch.current++; setBusy(false); setDraft({ ...draft, ...patch }); setFeatures(unknownFeatures); setAuthStatus(n.unknown); setMediaStatus(n.unknown); setMessage(''); };
+
+  // Test button: checks the laptop answers.
   async function check() {
     const g = ++epoch.current; setBusy(true); setMessage('');
     try {

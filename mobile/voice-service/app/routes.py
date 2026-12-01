@@ -13,6 +13,7 @@ from app.speech_provider import VoiceError, provider
 router = APIRouter()
 MAX_BODY = 2 * 1024 * 1024
 
+# Reads the body with a size limit. Used by stt().
 async def bounded_body(request):
     body = bytearray()
     async for chunk in request.stream():
@@ -21,6 +22,7 @@ async def bounded_body(request):
         body.extend(chunk)
     return bytes(body)
 
+# Checks the uploaded WAV (16 kHz mono) and the language. Used by stt().
 def parse_audio(body, content_type, lang):
     if content_type.startswith("multipart/form-data"):
         message = BytesParser(policy=policy.default).parsebytes(
@@ -44,6 +46,7 @@ def parse_audio(body, content_type, lang):
         raise VoiceError("invalid_request", "Provide audio and lang auto, en, ar or fr.", 422)
     return body, lang
 
+# POST /tts: text -> WAV. Called through the AI backend's /api/v1/voice/tts by the phone.
 @router.post("/api/v1/voice/tts")
 async def tts(body: TtsRequest):
     if provider.role != "tts":
@@ -51,10 +54,12 @@ async def tts(body: TtsRequest):
     audio = await asyncio.to_thread(provider.tts, body.text, body.lang, body.speed)
     return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
+# POST /synthesize: older name for tts.
 @router.post("/api/v1/voice/synthesize", include_in_schema=False)
 async def synthesize(body: SynthesizeRequest):
     return await tts(TtsRequest(text=body.text, lang=body.language))
 
+# POST /stt: WAV -> text and its language. Called through /api/v1/voice/stt by the phone.
 @router.post("/api/v1/voice/stt")
 async def stt(request: Request):
     body = await bounded_body(request)
@@ -74,6 +79,7 @@ async def stt(request: Request):
     text, detected = await asyncio.to_thread(provider.stt, audio, lang)
     return JSONResponse({"text": text, "lang": detected}, headers={"Cache-Control": "no-store"})
 
+# GET /health: model ready? Used by the phone (through the backend) and npm start.
 @router.get("/health", include_in_schema=False)
 @router.get("/api/v1/voice/health")
 async def health():

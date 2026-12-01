@@ -11,6 +11,7 @@ import numpy as np
 from .models import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL
 
 
+# A value as a UUID, or ValueError. Used across multimedia.
 def as_uuid(value, name: str) -> UUID:
     try:
         if not isinstance(value, (UUID, str)):
@@ -20,6 +21,7 @@ def as_uuid(value, name: str) -> UUID:
         raise ValueError(f"{name} must be a valid UUID.") from None
 
 
+# A time as aware UTC, or ValueError.
 def as_utc(value: datetime, name="captured_at") -> datetime:
     if isinstance(value, str):
         try:
@@ -31,6 +33,7 @@ def as_utc(value: datetime, name="captured_at") -> datetime:
     return value.astimezone(UTC)
 
 
+# A non-negative position or None.
 def optional_position(value, name: str) -> int | None:
     if value is None:
         return None
@@ -39,6 +42,7 @@ def optional_position(value, name: str) -> int | None:
     return int(value)
 
 
+# Used by pipeline.py.
 def video_milliseconds(value) -> int | None:
     """Round Task 3 fractional milliseconds to nearest BIGINT, half upward."""
     if value is None:
@@ -53,6 +57,7 @@ def video_milliseconds(value) -> int | None:
     return optional_position(rounded, "video_timestamp_ms")
 
 
+# Checks a search vector's size. Used by pipeline.py and search_service.py.
 def validate_embedding(embedding, model):
     if embedding is None:
         if model is not None:

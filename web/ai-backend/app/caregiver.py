@@ -42,6 +42,7 @@ DEVICE_FRESH = timedelta(minutes=10)
 LOW_BATTERY = 20
 
 
+# Creates the device and caregiver tables at startup. Called by main.py.
 def init_caregiver_tables() -> None:
     """Creates the two tables on startup if they don't exist yet (never drops or changes data)."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -51,12 +52,14 @@ def init_caregiver_tables() -> None:
 
 # ---------- battery ----------
 
+# Body of POST /api/v1/device sent by the phone (battery, charging).
 class DeviceBody(BaseModel):
     session_id: str | None = None
     battery: int = Field(ge=0, le=100)
     charging: bool = False
 
 
+# A valid session UUID as text, or None. Used by report_device.
 def _uuid_or_none(value: str | None) -> str | None:
     if not value:
         return None
@@ -66,6 +69,7 @@ def _uuid_or_none(value: str | None) -> str | None:
         raise ApiError(400, "invalid_session_id", "session_id must be a UUID.") from None
 
 
+# POST /api/v1/device: the phone reports its battery. Called by the phone app.
 @router.post("/device")
 def report_device(body: DeviceBody, user_id: str = Depends(signed_in_user_id)) -> dict:
     """The phone's battery, sent when a session starts and whenever the level or charging changes."""
@@ -79,6 +83,7 @@ def report_device(body: DeviceBody, user_id: str = Depends(signed_in_user_id)) -
     return {"ok": True}
 
 
+# The phone's latest fresh battery report. Used by read_device and alerts.py.
 def device_status(user_id: str) -> dict | None:
     """The phone's latest battery report, or None when there is none or it is too old to trust."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -90,6 +95,7 @@ def device_status(user_id: str) -> dict | None:
             "updated_at": _iso(row["updated_at"])}
 
 
+# GET /api/v1/device: the dashboard's phone battery card (PhoneBattery.jsx).
 @router.get("/device")
 def read_device(user_id: str = Depends(signed_in_user_id)) -> dict:
     return {"device": device_status(user_id)}

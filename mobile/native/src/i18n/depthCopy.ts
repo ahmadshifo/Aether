@@ -1,10 +1,14 @@
 export const googleArPrivacyUrl = 'https://policies.google.com/privacy';
 
+// 1.5 -> 1.5 / 1,5 / ١٫٥ in the user's language.
 function formatMeters(value: number, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 // Metric, as in Lebanon: under one meter it is said in centimeters (nearest 10), e.g. "80 centimeters".
+// Meters rounded to 10 cm.
 const centimeters = (meters: number) => Math.round(meters * 10) * 10;
+
+// True under one meter (said in centimeters).
 const short = (meters: number) => centimeters(meters) < 100;
 
 export const depthCopy = {

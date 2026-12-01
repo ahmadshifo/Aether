@@ -4,14 +4,32 @@ from dataclasses import dataclass
 import httpx
 from .image_utils import ImageEncodingError, encode_jpeg, image_to_data_url
 
+# ---------- errors ----------
+
+# Base of the OCR errors.
 class OCRServiceError(RuntimeError): pass
+
+# Bad settings.
 class OCRConfigurationError(OCRServiceError): pass
+
+# Refused.
 class OCRAuthenticationError(OCRServiceError): pass
+
+# Network failure.
 class OCRNetworkError(OCRServiceError): pass
+
+# Took too long.
 class OCRTimeoutError(OCRServiceError): pass
+
+# Too many requests.
 class OCRRateLimitError(OCRServiceError): pass
+
+# Unreadable reply.
 class OCRResponseError(OCRServiceError): pass
 
+# ---------- service ----------
+
+# The text read in a picture.
 @dataclass(frozen=True)
 class OCRResult:
     text: str
@@ -21,6 +39,7 @@ class OCRResult:
     status: str = 'ok'
     confidence: float = 1.0
 
+# Reads the OCR container's reply.
 def parse_response(body):
     try:
         if body['status'] not in ('ok','unclear','no_text') or not isinstance(body['text'],str): raise ValueError()
@@ -30,13 +49,17 @@ def parse_response(body):
         return OCRResult(text,body['model'],bool(text),text,body['status'],score)
     except (KeyError,ValueError,TypeError): raise OCRResponseError('Invalid local OCR response.') from None
 
+# Reads text with the local PaddleOCR container. Used by the pipeline.
 class OCRService:
+    # Keeps the container address.
     def __init__(self, client=None, model=None, timeout_seconds=30):
         if isinstance(timeout_seconds,bool) or not 0<float(timeout_seconds)<=300: raise OCRConfigurationError('Invalid timeout.')
         self._client=client
         self.timeout=timeout_seconds
         self.model=model or 'paddleocr-PP-OCRv5'
         self.origin=os.getenv('OCR_SERVICE_URL','http://127.0.0.1:8004').rstrip('/')
+
+    # Image -> text.
     def extract_text(self,image,language=None):
         jpeg=encode_jpeg(image)
         lang=language or os.getenv('OCR_DEFAULT_LANGUAGE','en')

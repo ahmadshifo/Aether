@@ -9,12 +9,15 @@ from database.validation import as_uuid
 from .live_stream import LiveFrame, StreamState
 
 
+# Fake stream for the demo.
 class SyntheticFrameSource:
+    # Keeps the frames.
     def __init__(self, session_id):
         self.session_id = as_uuid(session_id, "session_id")
         self.state = StreamState.DISCONNECTED
         self.decoded = 0
 
+    # Yields the frames.
     def frames(self, stop):
         self.state = StreamState.CONNECTED
         rng = np.random.default_rng(42)
@@ -29,10 +32,12 @@ class SyntheticFrameSource:
             if stop.wait(1 / 15):
                 break
 
+    # Status.
     def snapshot(self):
         return {"state": str(self.state), "decoded_frames": self.decoded, "invalid_frames": 0,
                 "connection_attempts": int(self.decoded > 0), "successful_reconnections": 0,
                 "dimensions": [128, 96], "source": "synthetic_mock_frames"}
 
+    # Stops.
     def close(self):
         self.state = StreamState.STOPPED

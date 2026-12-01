@@ -1,6 +1,7 @@
 import Foundation
 
 // The local service returns PCM16 WAV. Parse bounded chunks in RAM; no temp audio files.
+// Reads a WAV file's header and samples.
 struct VoiceWav {
   let sampleRate: Double
   let samples: [Float]

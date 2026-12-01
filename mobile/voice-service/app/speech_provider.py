@@ -5,17 +5,24 @@ import threading
 import wave
 import numpy as np
 
+# A voice error with its code and HTTP status.
 class VoiceError(Exception):
+    # Keeps the code, message and status.
     def __init__(self, code, message, status=503):
         self.code, self.message, self.status = code, message, status
 
+# ---------- the local speech models ----------
+
+# The local text-to-speech and speech-to-text models. Used by routes.py.
 class LocalVoice:
+    # Nothing is loaded until load().
     def __init__(self):
         self.role = os.getenv("VOICE_ROLE", "tts")
         self.model = None
         self.lock = threading.Lock()
         self.failed = False
 
+    # Loads the models (startup).
     def load(self):
         try:
             if self.role == "tts":
@@ -34,6 +41,7 @@ class LocalVoice:
             self.failed = True
             print(f"Local {self.role} model initialization failed ({type(error).__name__}). Check download access and cache permissions.", flush=True)
 
+    # True when the models are loaded.
     def ready(self):
         if self.model is None:
             raise VoiceError("voice_unavailable", "Local voice model is downloading or unavailable.")
@@ -42,6 +50,7 @@ class LocalVoice:
         if not self.lock.acquire(timeout=float(os.getenv("VOICE_WAIT_SECONDS", "20"))):
             raise VoiceError("voice_busy", "Local voice is busy. Please try again.", 429)
 
+    # Text -> WAV in the given language and speed.
     def tts(self, text, lang, speed):
         self.ready()
         try:
@@ -58,6 +67,7 @@ class LocalVoice:
         finally:
             self.lock.release()
 
+    # WAV -> text; detects the language when lang is auto.
     def stt(self, audio, lang):
         import av
         chunks, count = [], 0

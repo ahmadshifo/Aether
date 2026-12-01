@@ -14,6 +14,7 @@ from .frame_extractor import ExtractedFrame, FrameExtractor, save_frame
 from .quality_filter import evaluate_quality
 
 
+# Why a frame was kept or skipped.
 @dataclass(frozen=True)
 class SelectionResult:
     source_video: str
@@ -29,6 +30,7 @@ class SelectionResult:
     pixel_difference: float | None
 
 
+# Counts of kept and skipped frames.
 @dataclass
 class SelectionStats:
     total_evaluated: int = 0
@@ -41,6 +43,7 @@ class SelectionStats:
     new_scenes: int = 0
 
 
+# Checks a number.
 def _finite_number(value, name: str, *, positive: bool = False) -> float:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"{name} must be a finite real number.")
@@ -54,6 +57,7 @@ def _finite_number(value, name: str, *, positive: bool = False) -> float:
     return value
 
 
+# Keeps only sharp, new frames. Used by the pipeline.
 class FrameSelector:
     """Evaluate sequential ExtractedFrame objects without retaining images.
 
@@ -63,6 +67,7 @@ class FrameSelector:
     disables it. Reset before starting a new video/session.
     """
 
+    # Keeps the quality and duplicate filters.
     def __init__(self, sharpness_threshold: float = 100.0,
                  hash_threshold: int = 6, pixel_threshold: float = 12.0,
                  max_gap_seconds: float | None = 10.0):
@@ -79,10 +84,12 @@ class FrameSelector:
         """Return a snapshot; changing it cannot corrupt internal counts."""
         return replace(self._stats)
 
+    # Time of the last kept frame.
     @property
     def last_accepted_timestamp_ms(self) -> float | None:
         return self._last_accepted_timestamp_ms
 
+    # Starts over (new session).
     def reset(self):
         self._duplicate_filter.reset()
         self._last_timestamp_ms = None
@@ -131,6 +138,7 @@ class FrameSelector:
         self._record(result)
         return result
 
+    # Counts a decision.
     def _record(self, result: SelectionResult):
         stats = self._stats
         stats.total_evaluated += 1
@@ -150,6 +158,7 @@ class FrameSelector:
             stats.duplicates += 1
 
 
+# Checks the minimum time between kept frames.
 def _gap_argument(value: str) -> float | None:
     if value.lower() == "none":
         return None
@@ -159,6 +168,7 @@ def _gap_argument(value: str) -> float | None:
         raise argparse.ArgumentTypeError("--max-gap must be seconds or 'none'.") from error
 
 
+# Command line: select frames from a video.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)

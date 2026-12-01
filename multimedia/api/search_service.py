@@ -19,22 +19,31 @@ from processing.embedding_service import DEFAULT_MODEL, EXPECTED_DIMENSIONS, cos
 _DEFAULT_LIMIT = object()
 
 
+# ---------- errors ----------
+
+# Base of the search errors; turned into replies by api/errors.py.
 class SearchError(RuntimeError):
     """Public search errors contain no provider, SQL, vector or credential data."""
 
 
+# Search settings are wrong.
 class SearchConfigurationError(SearchError):
     pass
 
 
+# The database failed during search.
 class SearchRepositoryError(SearchError):
     pass
 
 
+# The embedding service failed.
 class SearchEmbeddingError(SearchError):
     pass
 
 
+# ---------- settings ----------
+
+# Search limits and thresholds (SEARCH_MIN_SIMILARITY, SEARCH_OCR_BOOST).
 @dataclass(frozen=True)
 class SearchSettings:
     latest_seconds: int = 10
@@ -45,6 +54,7 @@ class SearchSettings:
     min_similarity: float | None = None
     ocr_boost: float = 0.1
 
+    # Checks the values.
     def __post_init__(self):
         for name in ("latest_seconds", "recent_seconds", "default_limit", "max_limit", "batch_size"):
             value = getattr(self, name)
@@ -61,10 +71,13 @@ class SearchSettings:
             if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or not lower <= value <= upper:
                 raise SearchConfigurationError(f"{name} must be finite and between {lower} and {upper}.")
 
+    # Reads them from the environment.
     @classmethod
     def from_env(cls):
         try:
             values = dotenv_values(ENV_FILE, interpolate=False)
+
+            # One setting.
             def get(name, default):
                 return os.environ.get(name, values.get(name, default))
             options = {}
@@ -84,8 +97,12 @@ class SearchSettings:
             raise SearchConfigurationError("Invalid SEARCH_* settings in api/.env or the environment.") from None
 
 
+# ---------- scoring ----------
+
+# How well a frame's read text matches the query words.
 def _ocr_match(query: str, ocr_text: str) -> bool:
     # Whole Unicode word/number tokens, preserving 205 vs 206 and 2050.
+    # The words of a text.
     def tokens(value):
         return " ".join(re.findall(r"\w+", value.casefold(), flags=re.UNICODE))
     question = f" {tokens(query)} "
@@ -93,13 +110,18 @@ def _ocr_match(query: str, ocr_text: str) -> bool:
                for visible in (tokens(line) for line in ocr_text.splitlines()))
 
 
+# One scored frame.
 @dataclass(order=True)
 class _Match:
     key: tuple
     result: dict = field(compare=False, repr=False)
 
 
+# ---------- search ----------
+
+# Finds frames by meaning (vectors) and by read text. Used by POST /api/v1/search in routes.py.
 class SearchService:
+    # Keeps the repository, embedding service and settings.
     def __init__(self, repository, embedding_service, *, settings=None, clock=None):
         self.repository = repository
         self.embedding_service = embedding_service
@@ -108,6 +130,7 @@ class SearchService:
             raise TypeError("settings must be SearchSettings.")
         self.clock = (lambda: datetime.now(UTC)) if clock is None else clock
 
+    # The query's search vector.
     def _query_vector(self, query):
         try:
             if getattr(self.embedding_service, "model", DEFAULT_MODEL) != DEFAULT_MODEL:
@@ -122,6 +145,7 @@ class SearchService:
         except Exception:
             raise SearchEmbeddingError("Query embedding failed; require one finite 1536-value text-embedding-3-small vector. Check embedding configuration or provider availability.") from None
 
+    # Best matching frames for a query, by mode (latest / recent / history).
     def search(self, session_id, query, mode="recent", limit=_DEFAULT_LIMIT):
         session_id = as_uuid(session_id, "session_id")
         query = validate_text(query)
@@ -203,6 +227,7 @@ class SearchService:
         return {"frames": [item.result for item in sorted(best, reverse=True)]}
 
 
+# Command line: run a search.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--query", required=True)

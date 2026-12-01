@@ -4,16 +4,21 @@ import { useLayoutEffect, useRef, useState } from 'react';
 const CARD_WIDTH = 168;
 const SPREAD = 92;
 
+// A fanned hand of cards you pick from. Used on Visual memory.
 export default function PlayingCards({ items, selectedId, onSelect, getId, getLabel, renderCard, label }) {
   const handRef = useRef(null);
   const buttons = useRef(new Map());
   const [spread, setSpread] = useState(SPREAD);
+
+  // Index of the middle card.
   const mid = (items.length - 1) / 2;
 
   // The full 92 px spread where the hand fits; a tighter fan on narrower screens.
   useLayoutEffect(() => {
     const hand = handRef.current;
     if (!hand) return undefined;
+
+    // Spaces the cards to fit the width.
     const fit = () => {
       const room = (hand.clientWidth - CARD_WIDTH - 24) / Math.max(1, items.length - 1);
       setSpread(Math.max(36, Math.min(SPREAD, room)));
@@ -24,6 +29,7 @@ export default function PlayingCards({ items, selectedId, onSelect, getId, getLa
     return () => observer.disconnect();
   }, [items.length]);
 
+  // Arrow keys move between cards.
   const onKeyDown = (event) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!step || !items.length) return;

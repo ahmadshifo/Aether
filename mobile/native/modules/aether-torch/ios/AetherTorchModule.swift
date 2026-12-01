@@ -4,6 +4,7 @@ import ExpoModulesCore
 // SOS flashlight on iPhone. The torch is switched through AVCaptureDevice without starting a camera session, so
 // it keeps shining while the call screen is in front. It fails when another camera session holds the camera,
 // which is why the app releases its streaming camera before switching the torch on.
+// Flashlight on/off for SOS. Used by platform/sosAlarm.ts.
 public class AetherTorchModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AetherTorch")

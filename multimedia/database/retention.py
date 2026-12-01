@@ -16,17 +16,22 @@ from .errors import StorageConsistencyError
 from .validation import as_utc, as_uuid
 
 
+# ---------- settings ----------
+
+# How long to keep frames and how the cleanup runs.
 @dataclass(frozen=True)
 class RetentionSettings:
     batch_size: int = 100
     interval_minutes: float = 15
 
+    # Checks the values.
     def __post_init__(self):
         if type(self.batch_size) is not int or not 1 <= self.batch_size <= 1000:
             raise ValueError("batch_size must be an integer from 1 to 1000.")
         if isinstance(self.interval_minutes, bool) or not isinstance(self.interval_minutes, (float, int)) or not math.isfinite(self.interval_minutes) or not 0 < self.interval_minutes <= 10080:
             raise ValueError("interval_minutes must be finite, positive and at most one week.")
 
+    # Reads FRAME_RETENTION_HOURS and friends from the environment.
     @classmethod
     def from_env(cls):
         values = dotenv_values(Path(__file__).resolve().parents[1] / "api" / ".env", interpolate=False)
@@ -34,6 +39,7 @@ class RetentionSettings:
                    float(os.environ.get("RETENTION_CLEANUP_INTERVAL_MINUTES", values.get("RETENTION_CLEANUP_INTERVAL_MINUTES", "15"))))
 
 
+# What one cleanup did.
 @dataclass
 class CleanupReport:
     dry_run: bool
@@ -47,9 +53,11 @@ class CleanupReport:
     # Cap details at 100; counters still cover the complete run.
     errors: list[dict] = field(default_factory=list)
 
+    # As JSON.
     def to_dict(self):
         return asdict(self)
 
+    # Records a failure.
     def fail(self, error, frame_id=None):
         self.failures += 1
         if len(self.errors) < 100:
@@ -57,6 +65,9 @@ class CleanupReport:
                                 "error_type": type(error).__name__})
 
 
+# ---------- cleanup ----------
+
+# Deletes frames older than 24 hours. Used by run_worker.
 def cleanup_expired_frames(repository, now_utc=None, batch_size=100, dry_run=True, *, session_id=None):
     """Global retention unless explicitly scoped to a session for controlled tests.
 
@@ -106,6 +117,7 @@ def cleanup_expired_frames(repository, now_utc=None, batch_size=100, dry_run=Tru
     return report
 
 
+# Runs the cleanup every few minutes (started by hand).
 def run_worker(repository, settings, *, dry_run=True, session_id=None, stop_event=None, emit=print, clock=None):
     """Foreground process; interruptible wait, no shared SQLAlchemy Session."""
     stop = stop_event if stop_event is not None else threading.Event()
@@ -122,6 +134,7 @@ def run_worker(repository, settings, *, dry_run=True, session_id=None, stop_even
     return 0
 
 
+# Command line: run once or as a worker.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)

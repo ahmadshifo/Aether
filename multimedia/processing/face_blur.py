@@ -20,11 +20,14 @@ from .image_utils import validate_image
 MODEL_PATH = Path(__file__).resolve().parent / "models" / "face_detection_yunet_2023mar.onnx"
 
 
+# The face model is missing or failed.
 class FaceBlurError(RuntimeError):
     pass
 
 
+# Blurs faces with the YuNet model. Used by live_service and the AI backend's depth.py.
 class FaceBlurrer:
+    # Loads the YuNet model.
     def __init__(self, model_path: str | Path = MODEL_PATH, score_threshold: float = 0.6,
                  expand: float = 0.3, detector=None):
         self.expand = float(expand)

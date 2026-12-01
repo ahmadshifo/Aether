@@ -1,6 +1,7 @@
 // Authenticated backend proxy forwards voice to the local Docker service.
 export const voiceClient = {
   // Resolves to an in-memory WAV object URL; the caller revokes it when done.
+  // Speaks an answer with the laptop voice. Used by CassettePlayer on AI history.
   async synthesize(text, language) {
     let response;
     try {

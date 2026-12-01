@@ -3,6 +3,9 @@
 // "Where am I" (placeAnswer) also runs on the phone, but turning GPS into a street name needs the internet.
 import type { Language } from '../shared/types.ts';
 
+// ---------- simple answers without the server ----------
+
+// Questions the phone answers itself.
 export type Basic = 'battery' | 'internet' | 'time' | 'date';
 export type BatteryInfo = { level: number; charging: boolean } | null;
 export type ConnectionInfo = { internet: boolean; server: boolean; video: boolean };
@@ -61,6 +64,7 @@ const copy = {
   },
 } satisfies Record<Language, Record<string, string>>;
 
+// What's my battery? Used by controller.ts.
 export function batteryAnswer(language: Language, battery: BatteryInfo): string {
   const text = copy[language];
   if (!battery || !(battery.level >= 0 && battery.level <= 1)) return text.batteryUnknown;
@@ -68,6 +72,8 @@ export function batteryAnswer(language: Language, battery: BatteryInfo): string 
 }
 
 /** video: whether the camera's video link is connected (only asked about during a session with the camera on). */
+
+// Am I connected? Used by controller.ts.
 export function connectionAnswer(language: Language, info: ConnectionInfo): string {
   const text = copy[language];
   if (!info.internet && !info.server) return text.noInternet;
@@ -75,17 +81,21 @@ export function connectionAnswer(language: Language, info: ConnectionInfo): stri
   return info.video ? text.allGood : text.noVideo;
 }
 
+// What time is it?
 export function timeAnswer(language: Language, now: Date): string {
   const time = now.toLocaleTimeString(LOCALE[language], { hour: 'numeric', minute: '2-digit', hour12: language !== 'fr' });
   return copy[language].time.replace('{time}', time);
 }
 
+// What's the date?
 export function dateAnswer(language: Language, now: Date): string {
   const date = now.toLocaleDateString(LOCALE[language], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return copy[language].date.replace('{date}', date);
 }
 
 /** "Where am I": "You are on 12 Hamra Street, near AUB, in Ras Beirut, Beirut." Only the parts the phone found. */
+
+// Where am I? (street and area). Used by controller.ts.
 export function placeAnswer(language: Language, place: Place): string {
   const text = copy[language];
   if (place.status !== 'found') {

@@ -26,6 +26,9 @@ const NAV = [
 
 const THEME_KEY = 'echosight-theme';
 
+// ---------- theme ----------
+
+// The saved light/dark choice, or the computer's setting. Used by useTheme.
 function readTheme() {
   try {
     return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
@@ -35,6 +38,7 @@ function readTheme() {
 }
 
 // Light is the design; dark is only used when picked on the Profile page, and the pick is remembered.
+// Keeps the theme in state and on <html>. Used by App; changed from the Profile page.
 function useTheme() {
   const [theme, setThemeState] = useState(readTheme);
 
@@ -44,6 +48,7 @@ function useTheme() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#111111' : '#FCFCFC');
   }, [theme]);
 
+  // Saves and applies a new theme.
   const setTheme = (next) => {
     setThemeState(next);
     try { localStorage.setItem(THEME_KEY, next); } catch { /* not persisted */ }
@@ -51,8 +56,12 @@ function useTheme() {
   return [theme, setTheme];
 }
 
+// ---------- app and routes ----------
+
+// The URL of a nav item (/, /live, /memory...). Used by the nav and routes below.
 const routePath = (item) => `/${item.path ?? item.id}`;
 
+// The whole dashboard: login check, then the pages. Rendered by main.jsx.
 export default function App() {
   const [theme, setTheme] = useTheme();
   // undefined = still checking, null = signed out
@@ -63,6 +72,7 @@ export default function App() {
     getCurrentUser().then(setUser).catch((error) => { setAuthError(error.message); setUser(null); });
   }, []);
 
+  // Logs out and returns to the login page. Passed to Profile.
   async function handleLogout() {
     try { await logout(); } catch { /* cookie may already be gone */ }
     setUser(null);
@@ -71,6 +81,7 @@ export default function App() {
   if (user === undefined) return null;
 
   if (user === null) {
+    // The Log in / Sign up page for a mode.
     const authPage = (mode) => (
       <AuthPage key={mode} mode={mode} initialError={authError}
         onSignedIn={(signedIn) => { setAuthError(''); setUser(signedIn); }} />
@@ -89,6 +100,9 @@ export default function App() {
   );
 }
 
+// ---------- signed-in layout ----------
+
+// The layout around every page: side nav, alert banner, SOS banner, dock and the page itself.
 function Shell({ user, onUserChange, onLogout, theme, onThemeChange }) {
   const { pathname } = useLocation();
   const mainRef = useRef(null);

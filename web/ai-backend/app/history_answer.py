@@ -63,10 +63,12 @@ SCHEMA = {
 }
 
 
+# A time as naive UTC. Used by the queries here.
 def _naive_utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
 
 
+# Questions and answers from the last 24 hours. Used by answer().
 def past_questions(user_id: str, now: datetime) -> list[dict]:
     """The account's questions and answers from the last 24 hours, newest first."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -76,6 +78,7 @@ def past_questions(user_id: str, now: datetime) -> list[dict]:
         return list(cur.fetchall())
 
 
+# Session IDs from the last 24 hours. Used by answer().
 def recent_sessions(user_id: str, now: datetime) -> list[str]:
     """The account's camera sessions that started in the last 24 hours, newest first."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -84,6 +87,7 @@ def recent_sessions(user_id: str, now: datetime) -> list[str]:
         return [row["session_id"] for row in cur.fetchall()]
 
 
+# Saved frames with a caption, objects or text. Used by answer().
 def saved_frames(memory, session_ids: list[str]) -> list[dict]:
     """Saved frames that say something (a caption, objects or read text), newest first."""
     frames = []
@@ -98,6 +102,7 @@ def saved_frames(memory, session_ids: list[str]) -> list[dict]:
     return useful[:MAX_FRAMES]
 
 
+# "5 minutes ago" style text for the log. Used by build_log.
 def _ago(moment, now: datetime) -> str:
     if isinstance(moment, str):
         moment = datetime.fromisoformat(moment.replace("Z", "+00:00"))
@@ -106,11 +111,13 @@ def _ago(moment, now: datetime) -> str:
     return _when(max(0.0, (now - moment).total_seconds()))
 
 
+# Shortens long text for the log. Used by build_log.
 def _short(text, limit: int = 300) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+# Builds the text log Gemini reads. Used by answer().
 def build_log(questions: list[dict], frames: list[dict], now: datetime) -> tuple[str, dict[str, str]]:
     """The text log for the AI, and which frame_id each F-number stands for."""
     lines, refs = [], {}
@@ -132,6 +139,7 @@ def build_log(questions: list[dict], frames: list[dict], now: datetime) -> tuple
     return "\n".join(lines), refs
 
 
+# The Gemini request for a question about the past. Used by answer().
 def build_request(question: str, language: str, log_text: str, thinking: bool = True) -> dict:
     config = {"temperature": 0.2, "maxOutputTokens": 300, "responseMimeType": "application/json", "responseSchema": SCHEMA}
     if thinking:
@@ -144,6 +152,7 @@ def build_request(question: str, language: str, log_text: str, thinking: bool = 
     }
 
 
+# Reads Gemini's reply and keeps only real frame references. Used by answer().
 def parse_response(body: dict, refs: dict[str, str]) -> tuple[str, bool, list[str]]:
     """(answer, uncertain, evidence frame_ids). Unknown frame references are dropped."""
     text, uncertain = vision_provider.parse_response(body)
@@ -162,6 +171,7 @@ def parse_response(body: dict, refs: dict[str, str]) -> tuple[str, bool, list[st
     return text, uncertain, evidence[:3]
 
 
+# Answers "what did I ask earlier?" style questions. Called by assistant.answer.
 def answer(question: str, language: str, user_id: str, memory, now: datetime | None = None):
     """An assistant.Answer for a question about the past, in history mode."""
     from app.assistant import ANSWERS as CAMERA_ANSWERS, Answer  # imported here: assistant imports this module

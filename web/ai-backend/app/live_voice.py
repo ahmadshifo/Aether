@@ -20,6 +20,9 @@ started_at DATETIME(3) NOT NULL, ended_at DATETIME(3) NULL, end_reason VARCHAR(2
 INDEX calls_owner(user_id,started_at),
 FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE)'''
 
+# ---------- calls kept in memory ----------
+
+# One caregiver call: who owns it, its session, peers and one-time tickets. Lives only in memory.
 @dataclass
 class Call:
     call_id: str
@@ -32,11 +35,13 @@ class Call:
 
 calls: dict[str,Call]={}
 
+# Deletes ended-call records older than 24 hours. Used by maintain_calls.
 def expire_metadata():
     # Only this new feature's ended-call metadata; legacy notes are left intact.
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute('DELETE FROM caregiver_calls WHERE ended_at < %s', (_now()-timedelta(hours=24),))
 
+# Background loop started by main.py: cleans old call records every hour.
 async def maintain_calls():
     while True:
         await asyncio.sleep(3600)
@@ -44,16 +49,19 @@ async def maintain_calls():
         except Exception:
             logging.getLogger(__name__).warning('Call metadata expiry failed; retrying next hour.')
 
+# Creates the caregiver_calls table at startup. Called by main.py.
 def init_calls():
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute(TABLE)
         # A process restart cannot resume old peer connections. Keep their metadata.
         cur.execute("UPDATE caregiver_calls SET ended_at=%s,end_reason='server_restart' WHERE ended_at IS NULL",(_now(),))
 
+# Stores when and why a call ended. Used by end().
 def record_end(call,reason):
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute('UPDATE caregiver_calls SET ended_at=%s,end_reason=%s WHERE call_id=%s AND ended_at IS NULL',(_now(),reason,call.call_id))
 
+# Ends a call, tells both sides and records it. Used by finish, the 30 s expiry and signal().
 async def end(call,reason='ended'):
     if calls.pop(call.call_id,None) is None: return
     call.tickets.clear()
@@ -63,20 +71,26 @@ async def end(call,reason='ended'):
     call.peers.clear()
     await asyncio.to_thread(record_end,call,reason)
 
+# The call if it belongs to this account, else 404. Used by join and finish.
 def owned(call_id,user_id):
     call=calls.get(call_id)
     if not call or call.owner!=user_id: raise ApiError(404,'call_not_found','Live call not found.')
     return call
 
+# A one-time secret that lets the dashboard or phone join the signal socket.
 def ticket(call,role):
     token=secrets.token_urlsafe(32)
     call.tickets={k:v for k,v in call.tickets.items() if v[1]>time.monotonic() and v[0]!=role}
     call.tickets[token]=(role,time.monotonic()+20)
     return {'call_id':call.call_id,'ticket':token,'caller_name':call.caller_name}
 
+# ---------- routes ----------
+
+# Body of POST /start (dashboard TalkToUser.jsx).
 class Start(BaseModel):
     session_id: uuid.UUID
 
+# POST /api/v1/live-voice/start: the dashboard starts a call to its own phone.
 @router.post('/start')
 async def start(body: Start,user_id=Depends(signed_in_user_id)):
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -87,26 +101,32 @@ async def start(body: Start,user_id=Depends(signed_in_user_id)):
         call=Call(str(uuid.uuid4()),user_id,str(body.session_id),row['name'])
         cur.execute('INSERT INTO caregiver_calls(call_id,user_id,session_id,caller_name,started_at) VALUES(%s,%s,%s,%s,%s)',(call.call_id,user_id,call.session_id,call.caller_name,_now()))
     calls[call.call_id]=call
+
+    # Ends the call if the phone has not joined within 30 seconds.
     async def expire():
         await asyncio.sleep(30)
         if len(call.peers)<2: await end(call,'not_answered')
     asyncio.create_task(expire())
     return ticket(call,'dashboard')
 
+# GET /pending: the phone polls this to see an incoming call (liveVoice.ts).
 @router.get('/pending')
 async def pending(session_id: uuid.UUID,user_id=Depends(signed_in_user_id)):
     call=next((c for c in calls.values() if c.owner==user_id and c.session_id==str(session_id)),None)
     return {'call':{'call_id':call.call_id,'caller_name':call.caller_name} if call else None}
 
+# POST /{call_id}/join: the phone accepts and gets its ticket.
 @router.post('/{call_id}/join')
 async def join(call_id: str,user_id=Depends(signed_in_user_id)):
     return ticket(owned(call_id,user_id),'phone')
 
+# POST /{call_id}/end: either side hangs up.
 @router.post('/{call_id}/end')
 async def finish(call_id: str,user_id=Depends(signed_in_user_id)):
     await end(owned(call_id,user_id),'user_ended')
     return {'ok':True}
 
+# WebSocket /signal: relays WebRTC setup messages between dashboard and phone (no audio passes here).
 @router.websocket('/signal')
 async def signal(ws: WebSocket):
     # Secret is the first frame, never a URL/query value in access logs.

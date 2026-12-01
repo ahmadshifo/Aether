@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { voiceClient } from '../../services/voiceClient.js';
 
+// mm:ss from seconds.
 const clock = (seconds) => {
   const whole = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
+// One spinning tape reel (decoration).
 function Reel({ radius, spoke }) {
   return (
     <svg width="62" height="62" viewBox="0 0 62 62" aria-hidden="true">
@@ -19,6 +21,7 @@ function Reel({ radius, spoke }) {
   );
 }
 
+// Play/stop an answer aloud on the AI history page.
 export default function CassettePlayer({ text, language, stamp }) {
   const audioRef = useRef(null);
   const urlRef = useRef(null);
@@ -38,6 +41,7 @@ export default function CassettePlayer({ text, language, stamp }) {
     };
   }, [text, language]);
 
+  // Play or stop.
   async function toggle() {
     const audio = audioRef.current;
     if (status === 'playing') {

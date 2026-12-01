@@ -13,6 +13,7 @@ import type { Language } from '../shared/types';
 import { assistantLayout } from './assistantLayout';
 import { commandCopy } from '../voice/commands';
 
+// The assistant page while a session runs: camera, status, answer, Stop. Rendered by Account.tsx.
 export function AssistantScreen({ media, controller, camera, caps, prompt, start, back, changeLanguage, backRef, voiceNotice }: {
   media: SessionState; controller: SessionController; camera: GoCamera;
   caps: { go: boolean; webrtc: boolean; recognition: boolean }; prompt: number | null;
@@ -29,6 +30,8 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
   const phase = media.liveCall ? liveCopy[language].active : media.phase === 'greeting' ? n.openingGreeting : media.phase === 'unavailable' ? n.unavailable : media.phase === 'error' ? n.error : media.phase === 'starting' ? m.starting : media.phase === 'idle' ? m.ready : m[media.phase];
   const errors = [...new Set([media.cameraError, media.voiceError === 'silence' ? '' : media.voiceError, media.error,
     media.transport === 'failed' ? 'transportFailed' : '', media.registry === 'failed' ? 'registry_failed' : ''].filter(Boolean))];
+
+  // An error code -> text in the user's language.
   const errorText = (code: string) => n[code as keyof typeof n] as string || n.error;
   const localDistance = media.depthMessage;
   const answer = localDistance ? undefined : media.answer;
@@ -45,7 +48,12 @@ export function AssistantScreen({ media, controller, camera, caps, prompt, start
       {!media.active && <Pressable accessibilityRole="button" accessibilityLabel={m.startLabel} onPress={start} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 20 }}><Mark size={110} /><T style={{ color: 'white' }}>{m.tap}</T></Pressable>}
       <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: insets.left + 12, right: insets.right + 12, gap: 10 }}>
         <Row style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}><Button focusRef={backRef} label={m.back} icon={language === 'ar' ? 'arrow-right' : 'arrow-left'} onPress={back} />
-          <View style={{ flex: 1, backgroundColor: '#141414E8', borderRadius: 10, padding: 12 }}>
+          <View style={{ flex: 1, backgroundColor: '#141414E8', borderRadius: 10, padding: 12, gap: 4 }}>
+            {/* The face stays next to the Assistant title while the session runs (decorative; the title is the header). */}
+            {media.active && <View style={{ flexDirection: language === 'ar' ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
+              <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ borderWidth: 1, borderColor: '#FFFFFF66', borderRadius: 4, overflow: 'hidden' }}><Mark size={26} /></View>
+              <T accessibilityRole="header" style={{ color: 'white', fontSize: 18, fontWeight: '600' }}>{m.assistant}</T>
+            </View>}
             <T accessibilityLiveRegion={['speaking', 'greeting', 'hearing'].includes(media.phase) ? 'none' : 'polite'} style={{ color: 'white' }}>{phase}</T>
             {media.active && !media.camera && <T variant="small" style={{ color: '#D0D0D0' }}>{media.cameraPaused ? commandCopy[language].pausedLabel : media.cameraError ? m.voiceOnly : m.preparing}</T>}
             {media.sos === 'countdown' && <T accessibilityLiveRegion="assertive" variant="small" style={{ color: '#FFB4AB' }}>{commandCopy[language].sosLabel}</T>}

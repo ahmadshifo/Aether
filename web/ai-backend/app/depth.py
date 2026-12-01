@@ -1,8 +1,8 @@
 """On-demand metric answers. The snapshot is transient and is never a History frame.
 
 Distances are said the way they are in Lebanon (metric): centimeters under one meter ("about 80 centimeters"),
-otherwise meters with one decimal ("about 1.5 meters"). A scene question ("what's in front of me?") with a
-fresh snapshot also gets the measured distance to whatever is at the exact center (assistant.py ->
+otherwise meters with one decimal ("about 1.5 meters"). Every question about the current view ("what's in front of
+me?", "where are my keys?") with a fresh snapshot also gets the measured distance to whatever is at the exact center (assistant.py ->
 vision_provider.ask(measured=...)), so the answer can say "an open door straight ahead, about 1.5 meters away"."""
 
 import base64
@@ -27,12 +27,16 @@ MAX_BASE64_CHARS = 4 * ((MAX_JPEG_BYTES + 2) // 3)
 MAX_ASK_BYTES = MAX_BASE64_CHARS + 32 * 1024
 
 
+# ---------- the phone's depth reading ----------
+
+# The depth snapshot the phone sends with /ask: time, centre distance and a small JPEG.
 class DepthSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     timestampMs: float = Field(gt=0, lt=1e13)
     centerM: float = Field(ge=0.2, le=5.0)
     jpeg: str = Field(min_length=4, max_length=MAX_BASE64_CHARS, repr=False)
 
+    # Rejects anything that is not a small, upright JPEG.
     @field_validator("jpeg")
     @classmethod
     def validate_image(cls, value: str) -> str:
@@ -50,6 +54,7 @@ class DepthSnapshot(BaseModel):
             raise ValueError("Expected an upright JPEG of at most 480 pixels per side.") from None
         return value
 
+    # True if the snapshot was taken just before the request arrived (not an old one).
     def fresh_at(self, arrival: datetime) -> bool:
         # Budget is relative to HTTP arrival, before auth, DB, face blur or provider latency.
         # Allow eight seconds for capture/upload/clock skew, and three seconds of forward skew.
@@ -81,31 +86,24 @@ devant moi ici ça cet cette objet il elle c loin proche mesure mesurer
 """.split())
 
 
+# ---------- reading the question ----------
+
+# Lower-cases a question and drops accents, so the word lists match. Used by asks_distance.
 def _normalized(question: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFD", question.casefold())
                    if unicodedata.category(char) != "Mn")
 
 
+# True for "how far is ...?" in English, Arabic or French. Used by assistant.answer and measured_picture.
 def asks_distance(question: str) -> bool:
     if re.match(r"^(?:what|who) (?:is|are) (?:near|nearby|close)(?:\s|[?.!]|$)", _normalized(question)):
         return False
     return bool(DISTANCE_QUESTION.search(_normalized(question)))
 
 
-# "What's in front of me?" and similar: describe the view, plus the measured distance to its center.
-SCENE_QUESTION = re.compile(
-    r"\b(?:what(?: s| is| are|s)?(?: there)? (?:in front(?: of me)?|ahead(?: of me)?|around me|before me)|"
-    r"what (?:do|can) you see|what am i (?:looking at|facing|pointing at)|describe|is there (?:anything|something)|"
-    r"what(?: s| is|s) (?:this|that|here)|tell me what you see|look (?:ahead|around))\b|"
-    r"(?:^| )(?:قدامي|امامي|شو شايف|ماذا ترى|شو في|صف|وصف|صفلي|شو هيدا|شو هاد|ما هذا)(?: |$)|"
-    r"\b(?:devant moi|que vois tu|qu est ce que tu vois|decris|qu est ce que c est|qu y a t il|il y a quoi)\b")
+# ---------- saying the distance ----------
 
-
-def asks_scene(question: str) -> bool:
-    text = re.sub(r"[^\w]+", " ", _normalized(question).replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")).strip()
-    return bool(SCENE_QUESTION.search(text)) and not asks_distance(question)
-
-
+# A distance in words ("80 centimeters", "1.5 meters") in the user's language. Used here and by obstacle.py.
 def spoken_distance(meters: float, language: str) -> str:
     """'80 centimeters' under one meter, else '1.5 meters' (one decimal), in the user's language."""
     value = Decimal(str(meters))
@@ -124,6 +122,7 @@ def spoken_distance(meters: float, language: str) -> str:
     return f"{number} {'meter' if rounded == 1 else 'meters'}"
 
 
+# True when a distance question names a thing ("how far is the door?"). Used by answer().
 def wants_named_distance(question: str) -> bool:
     words = re.findall(r"[^\W\d_]+", _normalized(question))
     return asks_distance(question) and any(word not in GENERIC_WORDS for word in words)
@@ -136,6 +135,9 @@ RETRY = {
 }
 
 
+# ---------- privacy ----------
+
+# The shared face blurrer from multimedia (loaded once). Used by _private_jpeg.
 @lru_cache(maxsize=1)
 def _blurrer():
     # The web service and multimedia service use the same implementation AND bundled
@@ -147,6 +149,7 @@ def _blurrer():
     return FaceBlurrer()
 
 
+# Blurs faces in the snapshot and re-encodes it, before it goes to Gemini. Used here and by obstacle.py.
 def _private_jpeg(snapshot: DepthSnapshot) -> bytes:
     import cv2
     import numpy as np
@@ -171,10 +174,14 @@ If true, return the visible target bounding box as [top,left,bottom,right] on a 
 If false, return an empty box."""
 
 
+# ---------- distance answers ----------
+
+# Asks Gemini whether the named object fills the centre of the picture. Used by answer().
 def _matches_target(question: str, jpeg: bytes) -> bool:
     schema = {"type": "OBJECT", "properties": {
         "matches": {"type": "BOOLEAN"}, "box": {"type": "ARRAY", "items": {"type": "INTEGER"}},
     }, "required": ["matches", "box"]}
+    # The Gemini request body (with or without thinking).
     def build(thinking):
         config = {"responseMimeType": "application/json", "responseSchema": schema,
                   "temperature": 0, "maxOutputTokens": 120}
@@ -185,6 +192,7 @@ def _matches_target(question: str, jpeg: bytes) -> bool:
                     {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode("ascii")}}]}],
                 "generationConfig": config}
 
+    # Reads Gemini's reply: True only if the object's box covers the centre.
     def parse(reply):
         try:
             candidates = reply["candidates"]
@@ -204,6 +212,7 @@ def _matches_target(question: str, jpeg: bytes) -> bool:
     return vision_provider.generate(build, parse)
 
 
+# Answers "how far is X?" from the phone's centre reading. Called by assistant.answer.
 def answer(question: str, language: str, snapshot: DepthSnapshot | None, arrival: datetime) -> tuple[str, bool]:
     if not snapshot or not snapshot.fresh_at(arrival) or not vision_provider.configured():
         return RETRY[language], True
@@ -228,10 +237,13 @@ def answer(question: str, language: str, snapshot: DepthSnapshot | None, arrival
     return f"When measured, that object was about {words} from your phone.", False
 
 
+# The blurred snapshot + distance words for any current-view question. Called by assistant.answer.
 def measured_picture(question: str, language: str, snapshot: DepthSnapshot | None,
                      arrival: datetime) -> tuple[bytes, str] | None:
-    """For a scene question: the face-blurred snapshot and its center distance in words, or None."""
-    if not snapshot or not snapshot.fresh_at(arrival) or not asks_scene(question):
+    """For a question about the current view: the face-blurred snapshot and its center distance in words, or None.
+    Any such question gets it ("where are my keys?", "is there a chair?"), not only "what's in front of me?"; the
+    caller passes only "latest" questions, never ones about the past. Distance questions go to answer() instead."""
+    if not snapshot or not snapshot.fresh_at(arrival) or asks_distance(question):
         return None
     try:
         return _private_jpeg(snapshot), spoken_distance(snapshot.centerM, language)

@@ -16,6 +16,7 @@ THRESHOLD = float(os.getenv('OCR_MIN_CONFIDENCE', '0.85'))
 if not 0 <= THRESHOLD <= 1:
     raise ValueError('OCR_MIN_CONFIDENCE must be between zero and one')
 
+# Loads the PaddleOCR model once.
 def load():
     global failed
     try:
@@ -32,6 +33,7 @@ def load():
         failed = True
         print('OCR initialization failed: '+type(error).__name__, flush=True)
 
+# Startup: loads the model.
 @asynccontextmanager
 async def lifespan(app):
     threading.Thread(target=load, daemon=True).start()
@@ -39,14 +41,17 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 
+# An {error:{code,message}} reply.
 def error(code, message, status):
     return JSONResponse({'error':{'code':code,'message':message}}, status_code=status)
 
+# GET /health: model ready? Used by npm start.
 @app.get('/health')
 def health():
     ready = len(models)==3 and not failed
     return JSONResponse({'ready':ready,'failed':failed,'languages':list(models)},status_code=200 if ready else 503)
 
+# Reads text in an image.
 def recognize(data, lang):
     with Image.open(io.BytesIO(data)) as image:
         if image.width * image.height > 16000000:
@@ -65,6 +70,7 @@ def recognize(data, lang):
             'model':'paddleocr-PP-OCRv5','status':status,
             'confidence':min((s for _,s in pairs),default=0.0)}
 
+# POST /ocr: image -> text. Used by multimedia and the AI backend's local_ocr.py.
 @app.post('/api/v1/ocr')
 async def ocr(request: Request):
     lang=request.query_params.get('lang','en')

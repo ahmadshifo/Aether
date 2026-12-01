@@ -1,5 +1,6 @@
 // Direct encrypted two-way WebRTC audio between this browser and the phone. The backend's WebSocket only
 // passes the set-up messages (offer, answer, network candidates); the voices never go through the server.
+// Calls the live-voice API. Used by start() and stop().
 export async function requestCall(path, body, method = 'POST') {
   const response = await fetch('/api/v1/live-voice' + path, { method, credentials: 'include',
     headers: { 'Content-Type': 'application/json' }, ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }) });
@@ -11,6 +12,8 @@ export async function requestCall(path, body, method = 'POST') {
 export class LiveVoiceSender {
   generation = 0;
   constructor(onState, onLevel) { this.onState = onState; this.onLevel = onLevel; }
+
+  // Starts a two-way call with the phone: microphone, WebRTC and the signal socket. Used by TalkToUser.jsx.
   async start() {
     this.stop(false);
     const generation = ++this.generation, current = () => generation === this.generation;
@@ -41,11 +44,15 @@ export class LiveVoiceSender {
       const analyser = this.context.createAnalyser(); analyser.fftSize = 256;
       this.context.createMediaStreamSource(stream).connect(analyser);
       const data = new Uint8Array(256);
+
+      // Updates the microphone level meter.
       const meter = () => { if (!current()) return; analyser.getByteTimeDomainData(data);
         this.onLevel(Math.min(1, Math.sqrt(data.reduce((sum,v) => sum + ((v-128)/128)**2,0)/256)*4));
         this.frame = requestAnimationFrame(meter); };
       meter();
       const ws = this.socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/v1/live-voice/signal');
+
+      // Sends one setup message to the phone through the socket.
       const send = value => { if (current() && ws.readyState === 1) ws.send(JSON.stringify(value)); };
       const candidates = [];
       peer.onicecandidate = event => { if (event.candidate) send({ type: 'ice', candidate: event.candidate.toJSON() }); };
@@ -76,6 +83,8 @@ export class LiveVoiceSender {
     }
   }
   fail(message) { this.stop(false); this.onState('Failed', message); }
+
+  // Hangs up and releases the microphone.
   stop(notify = true) {
     this.generation++;
     if (this.offline) window.removeEventListener('offline', this.offline);

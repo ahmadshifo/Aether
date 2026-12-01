@@ -12,6 +12,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+// Android depth camera module (ARCore). Used by platform/depthCamera.ts.
 class AetherDepthModule : Module() {
   private val streams = AetherDepthStream()
   private val ui = Handler(Looper.getMainLooper())
@@ -23,6 +24,7 @@ class AetherDepthModule : Module() {
   // starts, so opening the camera no longer waits up to 2.5 s for Play Services every time.
   @Volatile private var arSupported: Boolean? = null
 
+  // Checks once if ARCore is supported.
   private fun warmUpAvailability() {
     val context = appContext.reactContext ?: return
     try {
@@ -32,6 +34,7 @@ class AetherDepthModule : Module() {
     } catch (_: Exception) { /* open() still checks if this fails */ }
   }
 
+  // The waiting ARCore install request.
   private fun takeInstaller(): Promise? {
     val pending = installer
     installer = null
@@ -39,6 +42,7 @@ class AetherDepthModule : Module() {
     return pending
   }
 
+  // Opens the depth camera, or falls back.
   private fun open(promise: Promise) {
     val context = appContext.reactContext as? ReactApplicationContext
     val activity = appContext.currentActivity
@@ -49,6 +53,7 @@ class AetherDepthModule : Module() {
     }
     val ar = ArCoreApk.getInstance()
     // Runs on the UI thread once ARCore support is known.
+    // Continues once support is known.
     fun proceed(supported: Boolean) {
       if (!supported || generation.get() != attempt || activity.isFinishing ||
           activity.isDestroyed || context.lifecycleState != LifecycleState.RESUMED) {
@@ -89,6 +94,7 @@ class AetherDepthModule : Module() {
     }
   }
 
+  // The functions JavaScript can use: open, read, snapshot, release.
   override fun definition() = ModuleDefinition {
     Name("AetherDepth")
 

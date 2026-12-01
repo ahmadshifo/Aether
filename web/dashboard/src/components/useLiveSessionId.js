@@ -4,9 +4,11 @@ import { streamsClient } from '../services/streamsClient.js';
 
 const FIND_EVERY_MS = 3000;
 
+// The phone's live session ID right now, or null. Used by the hooks below.
 export const findLiveSessionId = () => streamsClient.activeSessionId();
 
 // undefined until the first check, then the live session ID or null. Keeps checking, so the phone's Stop and Start are picked up.
+// Watches for the phone's live session. Used by useWatchedSession.
 export function useLiveSessionId() {
   const [sessionId, setSessionId] = useState(undefined);
 
@@ -14,6 +16,7 @@ export function useLiveSessionId() {
     let cancelled = false;
     let timer;
 
+    // Checks once.
     const look = async () => {
       const id = await findLiveSessionId();
       if (cancelled) return;
@@ -32,6 +35,7 @@ export function useLiveSessionId() {
 }
 
 // True while the user has said "camera off" on the phone, so the live view shows that instead of an error.
+// True while the user said "camera off" on the phone. Used by Overview and Live camera.
 export function useCameraPaused(sessionId) {
   const [paused, setPaused] = useState(false);
 
@@ -39,6 +43,8 @@ export function useCameraPaused(sessionId) {
     if (!sessionId) { setPaused(false); return undefined; }
     let cancelled = false;
     let timer;
+
+    // Checks once.
     const look = async () => {
       const session = await streamsClient.activeSession();
       if (cancelled) return;

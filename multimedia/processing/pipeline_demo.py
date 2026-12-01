@@ -5,25 +5,35 @@ from .object_detector import VisionResult
 from .ocr_service import OCRResult
 
 
+# ---------- fake services for the demo ----------
+
+# Fake OCR.
 class MockOCR:
+    # Fixed text.
     def extract_text(self, image):
         return OCRResult("MOCK ROOM 205\nغرفة ٢٠٥", "mock-ocr", True, "MOCK ROOM 205\nغرفة ٢٠٥")
 
 
+# Fake vision.
 class MockVision:
+    # Fixed objects.
     def analyze_image(self, image):
         return VisionResult(["synthetic sign"], "MOCK scene description; no real visual analysis.", "mock-vision", True)
 
 
+# Fake embeddings.
 class MockEmbedding:
+    # Fixed vector.
     def embed_frame(self, ocr_text=None, objects=None, caption=None):
         text = build_frame_description(ocr_text, objects, caption)
         return EmbeddingResult(DEFAULT_MODEL, 1536, text, [1.0] + [0.0] * 1535) if text else None
 
+    # Fixed vector.
     def embed_query(self, query):
         return EmbeddingResult(DEFAULT_MODEL, 1536, query, [1.0] + [0.0] * 1535)
 
 
+# Used by the demo.
 def write_demo_video(path):
     """Four-second MJPG AVI: sharp, duplicate, blurry, changed scene."""
     from pathlib import Path

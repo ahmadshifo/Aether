@@ -1,8 +1,8 @@
-// Member 2: overview: live stream with the text it just read, latest answer slip, system health and recently remembered frames.
+// Overview: live stream with the text it just read, latest answer, system health and recently remembered frames.
 import { useContext, useState } from 'react';
 import { Link } from 'react-router';
 import LiveStream from '../components/LiveStream.jsx';
-import { Barcode, LogoTraceLoader, ReceiptPrinter, ScrambleText, Stamp } from '../components/ui/index.js';
+import { LogoTraceLoader, ScrambleText, Stamp } from '../components/ui/index.js';
 import {
   Icon, PageHeader, STATUS_LABELS, StatusPill, UserContext, formatTime,
 } from '../components/ui.jsx';
@@ -17,34 +17,21 @@ import { memoryClient } from '../services/memoryClient.js';
 const TILTS = [-1.5, 1, -0.5];
 
 const SERVICES = [
-  { key: 'streaming', name: 'Stream', owner: 'Member 1 · MediaMTX' },
-  { key: 'multimedia', name: 'Memory', owner: 'Member 3 · Multimedia API' },
-  { key: 'ai', name: 'AI', owner: 'Member 2 · AI backend' },
+  { key: 'streaming', name: 'Live video' },
+  { key: 'multimedia', name: 'Memory' },
+  { key: 'ai', name: 'Assistant' },
 ];
 
+// "Good morning" / afternoon / evening for the header.
 function greeting(hour = new Date().getHours()) {
   if (hour < 12) return 'Good morning';
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
 }
 
-function AnswerSlip({ question, evidence }) {
-  return (
-    <div className="receipt">
-      <div className="receipt-row"><span>Aether · Answer slip</span><span>{formatTime(question.asked_at)}</span></div>
-      <span className="receipt-muted">Session {question.session_id.slice(0, 8)}</span>
-      <span className="receipt-rule" />
-      <span lang={question.language} dir="auto">Q&nbsp; {question.question}</span>
-      <span lang={question.language} dir="auto">A&nbsp; {question.answer}</span>
-      <span className="receipt-rule" />
-      <div className="receipt-row"><span>Language</span><span>{question.language.toUpperCase()}</span></div>
-      <div className="receipt-row"><span>Confidence</span><span>{question.uncertain ? 'Not sure' : 'Sure'}</span></div>
-      <div className="receipt-row"><span>Evidence</span><span>{evidence} frame{evidence === 1 ? '' : 's'}</span></div>
-      <Barcode />
-    </div>
-  );
-}
+// ---------- page ----------
 
+// Overview page (/): live video, read text, latest answer, health and recent frames.
 export default function Overview() {
   const user = useContext(UserContext);
   // The phone's stream plays here only after Connect (shared with the Live camera page); Disconnect stops it.
@@ -62,6 +49,7 @@ export default function Overview() {
   const streaming = Boolean(liveId);
   const questionCount = String(history.questions.length);
 
+  // Check again button on the health card.
   const check = () => {
     setCheckKey((n) => n + 1);
     recheck();
@@ -129,7 +117,6 @@ export default function Overview() {
               <>
                 <p className="answer-q" lang={latest.language} dir="auto">“{latest.question}”</p>
                 <p className="answer-a" lang={latest.language} dir="auto">{latest.answer}</p>
-                <ReceiptPrinter><AnswerSlip question={latest} evidence={latest.evidence_frame_ids.length} /></ReceiptPrinter>
               </>
             ) : (
               <p className="empty">{history.loading ? 'Loading…' : history.error ? `Couldn't load answers: ${history.error}` : 'No answers yet.'}</p>
@@ -149,7 +136,7 @@ export default function Overview() {
             <ul className="list" aria-live="polite">
               {SERVICES.map((service) => (
                 <li key={service.key} className="service-row inset">
-                  <span><strong className="service-name">{service.name}</strong><span className="service-owner">{service.owner}</span></span>
+                  <strong className="service-name">{service.name}</strong>
                   <StatusPill status={status[service.key]} />
                 </li>
               ))}

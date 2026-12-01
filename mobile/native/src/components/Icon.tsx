@@ -11,6 +11,7 @@ type IconName =
 
 type Props = SvgProps & { name: IconName; size?: number }
 
+// An icon by name. Used across the app.
 export default function EchoIcon({ name, size = 22, ...props }: Props) {
   const paths: Record<IconName, ReactNode> = {
     home: <><Path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z"/></>,

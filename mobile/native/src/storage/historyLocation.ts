@@ -4,6 +4,8 @@ import type { HistoryLocation } from '../shared/types.ts';
 const controls = /[\u0000-\u001f\u007f]/g;
 
 /** Only an area label and timestamp are stored. Coordinates and street addresses are not retained. */
+
+// Checks a saved place label.
 export function parseHistoryLocation(value: unknown): HistoryLocation | undefined {
   if (!value || typeof value !== 'object') return;
   const place = value as Partial<HistoryLocation>;
@@ -14,6 +16,7 @@ export function parseHistoryLocation(value: unknown): HistoryLocation | undefine
   return { label: place.label.trim(), captured_at: new Date(place.captured_at).toISOString() };
 }
 
+// A short area name from an address.
 export function areaLabel(address: { city?: string | null; district?: string | null; subregion?: string | null; region?: string | null; country?: string | null }) {
   const clean = (value: string | null | undefined) => typeof value === 'string' ? value.replace(controls, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
   const city = clean(address.city) || clean(address.region) || clean(address.subregion) || clean(address.country);

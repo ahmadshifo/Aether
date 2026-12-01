@@ -9,6 +9,7 @@ router = APIRouter()
 MAX_BODY = 2 * 1024 * 1024
 
 
+# /api/v1/voice/{health|tts|stt}: passes the phone's voice requests to the local voice service (:8001), only for signed-in users.
 @router.api_route("/api/v1/voice/{operation}", methods=["GET", "POST"])
 async def voice(operation: str, request: Request, response: Response, user_id: str = Depends(signed_in_user_id)):
     if (operation == "health" and request.method != "GET") or (operation in ("tts", "stt", "synthesize") and request.method != "POST"):

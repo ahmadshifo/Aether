@@ -17,6 +17,9 @@ from database.validation import as_uuid
 from .live_settings import StreamSettings
 
 
+# ---------- shapes ----------
+
+# Connected / reconnecting / failed...
 class StreamState(StrEnum):
     DISCONNECTED = "DISCONNECTED"
     CONNECTING = "CONNECTING"
@@ -27,10 +30,12 @@ class StreamState(StrEnum):
     FAILED = "FAILED"
 
 
+# The stream can't be read.
 class StreamError(RuntimeError):
     pass
 
 
+# One decoded picture with its arrival time.
 @dataclass(frozen=True)
 class LiveFrame:
     session_id: UUID
@@ -41,6 +46,9 @@ class LiveFrame:
     segment: int
 
 
+# ---------- capture process ----------
+
+# Runs in its own process: opens RTSP and decodes pictures. Used by IsolatedCapture.
 def _capture_worker(url, settings, frames, control, decoded, invalid, stop):
     """Spawn target: acquisition only, never DB/AI, no credentials in stderr."""
     capture = None
@@ -101,8 +109,11 @@ def _capture_worker(url, settings, frames, control, decoded, invalid, stop):
         control.close()
 
 
+# Runs _capture_worker in a child process so a stuck read can be killed.
 class IsolatedCapture:
     """Small bounded IPC mailbox; parent can kill a stalled native read/open."""
+
+    # Keeps the URL and settings.
     def __init__(self, url, settings):
         self.settings = settings
         context = mp.get_context("spawn")
@@ -119,14 +130,17 @@ class IsolatedCapture:
         self.failure_code = None
         self.closed = False
 
+    # How many pictures were decoded.
     @property
     def decoded_count(self):
         return self.decoded.value
 
+    # How many pictures failed to decode.
     @property
     def invalid_count(self):
         return self.invalid.value
 
+    # Starts the child process and waits until RTSP opens.
     def open(self, stop):
         deadline = time.monotonic() + self.settings.open_timeout_seconds
         while not stop.is_set() and time.monotonic() < deadline:
@@ -144,6 +158,7 @@ class IsolatedCapture:
                 break
         raise StreamError(f"RTSP connection failed, timed out, or was cancelled ({self.failure_code or 'deadline'}); private details suppressed.")
 
+    # The next picture, or a timeout error.
     def read(self, stop):
         deadline = time.monotonic() + self.settings.read_timeout_seconds
         while not stop.is_set() and time.monotonic() < deadline:
@@ -161,6 +176,7 @@ class IsolatedCapture:
                         break
         raise StreamError("No fresh decoded RTSP frame before the read deadline.")
 
+    # Stops the child process.
     def close(self):
         if self.closed:
             return
@@ -179,8 +195,13 @@ class IsolatedCapture:
         self.process.close()
 
 
+# ---------- RTSP source ----------
+
+# Reads live/<session_id> from MediaMTX with reconnects. Used by LiveMultimediaRunner.
 class RTSPFrameSource:
     """Same session across bounded reconnects; receiver arrival, not camera time."""
+
+    # Keeps the session and settings.
     def __init__(self, session_id=None, *, settings=None, host=None, port=None,
                  capture_factory=IsolatedCapture, clock=time.monotonic):
         self.session_id = as_uuid(uuid4() if session_id is None else session_id, "session_id")
@@ -200,9 +221,11 @@ class RTSPFrameSource:
         self._last_sequence = 0
         self._last_monotonic = None
 
+    # Text for logs.
     def __repr__(self):
         return f"RTSPFrameSource(session_id={self.session_id}, state={self.state})"
 
+    # Counters for status.
     def snapshot(self):
         with self._lock:
             return {"state": str(self.state), "connection_attempts": self.connection_attempts,
@@ -213,6 +236,7 @@ class RTSPFrameSource:
                     "dimensions": self.dimensions, "native_timeouts": self.native_timeouts,
                     "timeout_strategy": "isolated_process_watchdog", "last_error": self.last_error}
 
+    # Closes the current capture.
     def _disconnect(self):
         with self._lock:
             capture, self._capture = self._capture, None
@@ -222,6 +246,7 @@ class RTSPFrameSource:
                 self._decoded += capture.decoded_count
                 self._invalid += capture.invalid_count
 
+    # Opens a capture.
     def connect(self, stop_event=None):
         stop = self._stop if stop_event is None else stop_event
         if stop.is_set() or self._stop.is_set():
@@ -246,6 +271,7 @@ class RTSPFrameSource:
             self.last_error = "connection_failed"
             raise StreamError("RTSP connection unavailable; URL and provider details suppressed.") from None
 
+    # Yields pictures, reconnecting with growing waits.
     def frames(self, stop_event=None):
         stop = self._stop if stop_event is None else stop_event
         retries = 0
@@ -295,6 +321,7 @@ class RTSPFrameSource:
         finally:
             self.close()
 
+    # Stops reading.
     def close(self):
         failed = self.state == StreamState.FAILED
         self._stop.set()

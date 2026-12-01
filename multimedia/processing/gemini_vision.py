@@ -33,6 +33,7 @@ SCHEMA = {"type": "OBJECT", "properties": {"objects": {"type": "ARRAY", "items":
 MAX_SIDE = 1024  # plenty for a caption, and a smaller upload
 
 
+# Used by analyze_image.
 def to_jpeg(image: np.ndarray) -> bytes:
     """The frame as JPEG bytes, scaled down so its longer side is at most MAX_SIDE."""
     height, width = image.shape[:2]
@@ -45,6 +46,7 @@ def to_jpeg(image: np.ndarray) -> bytes:
     return jpeg.tobytes()
 
 
+# The Gemini request for a caption and objects.
 def build_request(jpeg: bytes, thinking: bool = True) -> dict:
     config = {"temperature": 0.2, "maxOutputTokens": 400, "responseMimeType": "application/json",
               "responseSchema": SCHEMA}
@@ -57,6 +59,7 @@ def build_request(jpeg: bytes, thinking: bool = True) -> dict:
             "generationConfig": config}
 
 
+# Used by analyze_image.
 def parse_response(body: dict, model: str) -> VisionResult:
     """VisionResult from Gemini's JSON reply. Raises ValueError when it has no usable result."""
     candidates = body.get("candidates") or []
@@ -72,9 +75,11 @@ def parse_response(body: dict, model: str) -> VisionResult:
                         model, bool(data.get("uncertain", True)))
 
 
+# Captions for saved frames with Gemini when there is no OpenAI key (at most one a minute). Used by live_service.
 class GeminiVisionService:
     """analyze_image(image) -> VisionResult, like VisionService. post is injectable for tests."""
 
+    # Keeps the key, model and rate limit.
     def __init__(self, api_key: str, model: str | None = None, min_seconds: float = 60.0,
                  timeout_seconds: float = 20.0, post=None, clock=time.monotonic):
         if not api_key or not api_key.strip():
@@ -87,6 +92,7 @@ class GeminiVisionService:
         self._lock = threading.Lock()
         self._thinking = True
 
+    # Empty result when skipped.
     def _skipped(self) -> VisionResult:
         return VisionResult(objects=[], caption="", model="none", uncertain=True)
 
@@ -99,6 +105,7 @@ class GeminiVisionService:
             self._last = now
             return True
 
+    # One frame -> caption and objects (or skipped).
     def analyze_image(self, image: np.ndarray) -> VisionResult:
         if not self._due():
             return self._skipped()
@@ -120,6 +127,7 @@ class GeminiVisionService:
             log.warning("Saved frame without a caption (%s)", type(error).__name__)
         return self._skipped()
 
+    # One HTTP call.
     def _http_post(self, body: dict) -> dict:
         request = urllib.request.Request(API.format(model=self.model), data=json.dumps(body).encode(), method="POST",
                                          headers={"Content-Type": "application/json", "x-goog-api-key": self._key})

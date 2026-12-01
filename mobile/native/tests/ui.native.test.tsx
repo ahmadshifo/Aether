@@ -1,8 +1,9 @@
 import React, { useSyncExternalStore } from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Dimensions, Pressable, Share, TextInput, View } from 'react-native';
-import { UIContext, Button, HoldButton, Sheet, T } from '../src/components/ui';
+import { Animated, Dimensions, Pressable, Share, TextInput, View } from 'react-native';
+import { UIContext, Button, HoldButton, Reveal, Sheet, T } from '../src/components/ui';
+import { QuestionDeck } from '../src/components/QuestionDeck';
 import { monoCopy } from '../src/i18n/monoCopy';
 import { uiCopy } from '../src/i18n/uiCopy';
 import { authCopy } from '../src/i18n/authCopy';
@@ -193,4 +194,26 @@ test.each(['en', 'ar', 'fr'] as const)('account History keeps cached answers off
   expect(stop).toHaveBeenCalledTimes(1); expect(api.clear).toHaveBeenCalledTimes(1); expect(confirm.props.disabled).toBe(true); expect(repository.getSnapshot().items).toHaveLength(2);
   await act(async () => resolveDelete(2)); expect(repository.getSnapshot().items).toHaveLength(0); expect(JSON.stringify(tree.toJSON())).toContain(h.cleared);
   await act(async () => tree.unmount()); sync.dispose(); repository.dispose();
+});
+
+describe('decorative motion', () => {
+  const deck = (motion: boolean, selected: number) => <UIContext.Provider value={{ language: 'en', colors: light, fonts: false, motion, haptics: false }}>
+    <QuestionDeck questions={monoCopy.en.questions} selected={selected} onSelect={() => {}} hint="" />
+  </UIContext.Provider>;
+  test.each([true, false])('the quick-question cards animate only when decorative motion is on: %s', async motion => {
+    const spring = jest.spyOn(Animated, 'spring');
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(deck(motion, 0)); });
+    spring.mockClear();
+    await act(async () => tree.update(deck(motion, 3)));
+    expect(spring.mock.calls.length > 0).toBe(motion);
+    await act(async () => tree.unmount());
+  });
+  test.each([true, false])('a new answer fades in only when decorative motion is on: %s', async motion => {
+    const timing = jest.spyOn(Animated, 'timing');
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<UIContext.Provider value={{ language: 'en', colors: light, fonts: false, motion, haptics: false }}><Reveal><T>Answer</T></Reveal></UIContext.Provider>); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: motion ? 900 : 0 }));
+    await act(async () => tree.unmount());
+  });
 });

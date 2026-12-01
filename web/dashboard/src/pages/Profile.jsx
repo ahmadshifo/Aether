@@ -11,6 +11,9 @@ const THEMES = [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dar
 
 // The number the phone calls after the user says "I need help" or "SOS". A caregiver sets it here, because
 // typing a number on the phone is hard for a blind user.
+// ---------- SOS number card ----------
+
+// The card to save the number the phone calls after an SOS.
 function SosNumberCard() {
   const [number, setNumber] = useState('');
   const [saved, setSaved] = useState(null);
@@ -23,6 +26,7 @@ function SosNumberCard() {
       .catch((err) => { setError(err.message); setState('idle'); });
   }, []);
 
+  // Saves the number through safetyClient.
   async function submit(event) {
     event.preventDefault();
     setState('busy');
@@ -60,6 +64,9 @@ function SosNumberCard() {
   );
 }
 
+// ---------- page ----------
+
+// Profile page (/profile): name, theme, clear history, log out.
 export default function Profile({ user, onUserChange, onLogout, theme, onThemeChange }) {
   const [name, setName] = useState(user.name);
   const [save, setSave] = useState('idle'); // idle | busy | done
@@ -77,6 +84,7 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
     : cleared !== null ? `History cleared (${cleared} deleted).`
     : 'Nothing to clear: no questions saved in the last 24 hours.';
 
+  // Deletes all of this account's questions and answers.
   async function clearHistory() {
     setClearError('');
     try {
@@ -89,6 +97,7 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
     }
   }
 
+  // Saves a new display name.
   async function submit(event) {
     event.preventDefault();
     if (!changed || save === 'busy') return;

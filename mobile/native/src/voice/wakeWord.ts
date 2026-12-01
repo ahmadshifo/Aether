@@ -5,6 +5,7 @@ const FATAL = ['not-allowed', 'service-not-allowed', 'language-not-supported'];
 
 // Listens only while the caller keeps it running; onWake fires after the microphone is released for the Assistant.
 // Always uses English, even in Arabic mode: phones may have no offline Arabic speech, and this must stay on the device.
+// Listens on the phone for Hey Aether and calls onWake. Used by Account.tsx while Hey Aether is on.
 export function listenForWakeWord(onWake: () => void, onUnavailable: () => void) {
   const request = new AbortController();
   let stopCurrent: (() => Promise<void>) | undefined;

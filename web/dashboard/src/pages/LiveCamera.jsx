@@ -12,6 +12,7 @@ import { useQuestions } from '../components/useBackend.js';
 
 const BUTTON_STATE = { idle: 'busy', connecting: 'busy', waiting: 'busy', live: 'done', paused: 'idle' };
 
+// Live camera page (/live): the phone's video, big, with its details.
 export default function LiveCamera() {
   const user = useContext(UserContext);
   const { watching, looking, notice, liveId, connect, disconnect } = useWatchedSession(user?.email);
@@ -27,7 +28,7 @@ export default function LiveCamera() {
   const buttonState = looking ? 'busy' : watching ? BUTTON_STATE[streamState] : 'idle';
   const playing = Boolean(watching) && streamState === 'live';
   const facts = [
-    ['Protocol', 'WebRTC (WHEP) from MediaMTX'],
+    ['Connection', 'Live video from the phone'],
     ['Resolution', playing && size ? `${size[0]} × ${size[1]}` : '—'],
     ['Status', !watching ? 'Not watching' : playing ? 'Receiving video' : streamState === 'paused' ? 'Camera paused on the phone' : 'Connecting'],
   ];

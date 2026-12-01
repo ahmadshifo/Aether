@@ -51,6 +51,7 @@ SIDE = {
 }
 
 
+# Used by obstacle() when Gemini named the thing.
 def warning_text(name: str, side: str, distance: str, language: str) -> str:
     """'Careful: a closed door straight ahead, about 80 centimeters away.' in the user's language."""
     where = SIDE[language].get(side, SIDE[language]["ahead"])
@@ -61,6 +62,7 @@ def warning_text(name: str, side: str, distance: str, language: str) -> str:
     return f"Careful: {name} {where}, about {distance} away."
 
 
+# "Careful: something ahead" when the thing could not be named. Used by obstacle().
 def distance_only(distance: str, language: str) -> str:
     if language == "fr":
         return f"Attention : quelque chose devant vous, à environ {distance}."
@@ -69,7 +71,9 @@ def distance_only(distance: str, language: str) -> str:
     return f"Careful: something ahead, about {distance} away."
 
 
+# Asks Gemini what is at the centre and on which side. Used by obstacle().
 def _name(jpeg: bytes, language: str) -> tuple[str, str]:
+    # The Gemini request body.
     def build(thinking):
         config = {"responseMimeType": "application/json", "responseSchema": SCHEMA,
                   "temperature": 0, "maxOutputTokens": 60}
@@ -80,6 +84,7 @@ def _name(jpeg: bytes, language: str) -> tuple[str, str]:
                     {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode("ascii")}}]}],
                 "generationConfig": config}
 
+    # Reads Gemini's reply: (name, side), or blanks when unsure.
     def parse(reply):
         try:
             parts = reply["candidates"][0]["content"]["parts"]
@@ -93,6 +98,9 @@ def _name(jpeg: bytes, language: str) -> tuple[str, str]:
     return vision_provider.generate(build, parse)
 
 
+# ---------- route ----------
+
+# Body of POST /obstacle sent by the phone when something is under 2 m.
 class ObstacleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: uuid.UUID
@@ -101,6 +109,7 @@ class ObstacleRequest(BaseModel):
     depth: DepthSnapshot
 
 
+# POST /api/v1/obstacle: the spoken nearby warning (phone's controller.ts).
 @router.post("/obstacle")
 def obstacle(body: ObstacleRequest, user_id: str = Depends(signed_in_user_id)) -> dict:
     """{"warning": spoken sentence, "named": whether the AI named the thing}."""

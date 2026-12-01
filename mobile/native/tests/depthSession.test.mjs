@@ -204,15 +204,17 @@ test('Stop during named-object capture drops the late image, speech and History'
   assert.deepEqual(h.spoken, []);
 });
 
-test('normal vision questions keep their existing API and History path without opening a depth photo', async t => {
-  const h = await session(t);
-  await h.say('Read the sign');
-  assert.equal(h.photos(), 0);
-  assert.equal(h.requests.length, 1);
-  assert.equal(h.requests[0].question, 'Read the sign');
-  assert.equal(h.requests[0].depth, undefined);
-  assert.equal(h.history[0].provenance, 'server');
-});
+for (const question of ['Where are my keys?', 'Is there a chair?', 'What colour is the door?', 'وين المفاتيح؟']) {
+  test(`every camera question sends the depth snapshot so the answer can say how far things are: ${question}`, async t => {
+    const h = await session(t);
+    await h.say(question);
+    assert.equal(h.photos(), 1);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0].question, question);
+    assert.deepEqual(h.requests[0].depth, h.picture());
+    assert.equal(h.history[0].provenance, 'server');
+  });
+}
 
 test('a named object without a reliable snapshot asks for a new view without guessing or uploading', async t => {
   const h = await session(t);

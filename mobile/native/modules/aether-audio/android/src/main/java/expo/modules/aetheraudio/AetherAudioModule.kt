@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
+// Android audio for the app: records the microphone and plays WAV answers. Used by voice/localVoice.ts.
 class AetherAudioModule : Module() {
   private val captureGeneration = AtomicLong()
   private val playGeneration = AtomicLong()
@@ -24,6 +25,7 @@ class AetherAudioModule : Module() {
   private var previousMode: Int? = null
   private var previousSpeaker = false
 
+  // Speaker on/off (loud speaker during calls).
   private fun routeSpeaker(enabled: Boolean) {
     val manager = appContext.reactContext?.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager ?: return
     if (enabled && previousMode == null) { previousMode = manager.mode; previousSpeaker = manager.isSpeakerphoneOn }
@@ -31,6 +33,7 @@ class AetherAudioModule : Module() {
     else if (previousMode != null) { manager.isSpeakerphoneOn = previousSpeaker; manager.mode = previousMode!!; previousMode = null }
   }
 
+  // The functions and events JavaScript can use.
   override fun definition() = ModuleDefinition {
     Name("AetherAudio")
     Events("audio", "captureError", "playbackStarted")
@@ -131,6 +134,7 @@ class AetherAudioModule : Module() {
     OnDestroy { stopCapture(); stopPlayback(); routeSpeaker(false) }
   }
 
+  // Stops recording.
   private fun stopCapture() {
     captureGeneration.incrementAndGet()
     val old = recorder; recorder = null
@@ -138,6 +142,8 @@ class AetherAudioModule : Module() {
     echo?.release(); echo = null
     old?.release()
   }
+
+  // Stops playing.
   private fun stopPlayback() {
     playGeneration.incrementAndGet()
     val old = player; player = null

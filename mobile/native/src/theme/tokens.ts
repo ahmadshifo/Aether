@@ -8,5 +8,8 @@ export const geometry = { card: 14, inset: 10, button: 10, hit: 48, start: 92, s
 export type ThemeMode = 'system' | 'light' | 'dark';
 export const themeModes: readonly ThemeMode[] = ['system', 'light', 'dark'];
 // Anything saved that isn't a known mode falls back to following the phone.
+// A saved theme value -> system / light / dark.
 export const parseThemeMode = (raw: unknown): ThemeMode => themeModes.includes(raw as ThemeMode) ? raw as ThemeMode : 'system';
+
+// The colours to use now (light or dark).
 export const resolveScheme = (mode: ThemeMode, system: string | null | undefined): 'light' | 'dark' => mode === 'system' ? system === 'dark' ? 'dark' : 'light' : mode;

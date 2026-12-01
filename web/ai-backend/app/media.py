@@ -33,20 +33,26 @@ PATH = re.compile(r"^live/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 _KEY = hashlib.sha256(b"aether-media:" + JWT_SECRET.encode()).digest()
 
 
+# ---------- signed tokens ----------
+
+# Base64 without padding (URL safe).
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
 
+# Reverses _b64.
 def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+# A signed 60-second token for one session and action. Used by token().
 def make_token(session_id: str, action: str, now: float | None = None) -> str:
     payload = json.dumps({"s": session_id, "a": action, "e": int((now or time.time()) + TOKEN_SECONDS)},
                          separators=(",", ":")).encode()
     return _b64(payload) + "." + _b64(hmac.new(_KEY, payload, hashlib.sha256).digest())
 
 
+# Checks a token's signature, session, action and expiry. Used by media_allowed.
 def token_allows(token: str, session_id: str, action: str, now: float | None = None) -> bool:
     try:
         body, signature = token.split(".")
@@ -59,6 +65,7 @@ def token_allows(token: str, session_id: str, action: str, now: float | None = N
         return False
 
 
+# True for 127.0.0.1 / ::1 (this PC). Used by media_allowed and auth().
 def _loopback(ip: str | None) -> bool:
     try:
         return ip is not None and ipaddress.ip_address(ip.split("%")[0]).is_loopback
@@ -66,11 +73,15 @@ def _loopback(ip: str | None) -> bool:
         return False
 
 
+# ---------- routes ----------
+
+# Body of POST /media/token.
 class TokenRequest(BaseModel):
     session_id: uuid.UUID
     action: Literal["read", "publish"]
 
 
+# POST /api/v1/media/token: the phone (publish) or dashboard (read) asks for a video key.
 @router.post("/token")
 def token(body: TokenRequest, user_id: str = Depends(signed_in_user_id)) -> dict:
     """A 60-second key for this account's own session: "publish" for the phone, "read" for the dashboard."""
@@ -85,6 +96,7 @@ def token(body: TokenRequest, user_id: str = Depends(signed_in_user_id)) -> dict
     return {"token": make_token(session_id, body.action), "expires_in": TOKEN_SECONDS}
 
 
+# What MediaMTX sends to /media/auth for each publish or watch.
 class MediaCheck(BaseModel):
     action: str = ""
     path: str = ""
@@ -93,6 +105,7 @@ class MediaCheck(BaseModel):
     token: str = ""
 
 
+# The rule: RTSP reads and the admin API from this PC, else a valid token. Used by auth().
 def media_allowed(check: MediaCheck) -> bool:
     # The multimedia service on this PC reads every stream over RTSP to pick frames, and it and the status page
     # list the streams through MediaMTX's admin API (127.0.0.1:9997, never reachable from the Wi-Fi).
@@ -103,6 +116,7 @@ def media_allowed(check: MediaCheck) -> bool:
             and token_allows(check.token, match.group(1), check.action))
 
 
+# POST /api/v1/media/auth: MediaMTX asks before every publish or watch.
 @router.post("/auth", include_in_schema=False)
 def auth(check: MediaCheck, request: Request) -> Response:
     """Called only by MediaMTX on this PC: 200 lets the publish/watch through, 401 refuses it."""

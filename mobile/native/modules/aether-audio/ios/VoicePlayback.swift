@@ -2,15 +2,18 @@ import AVFoundation
 
 // Keep one format for the entire running graph. Changing a TimePitch connection
 // from 48 kHz to a WAV's rate after engine.start raises a Core Audio exception.
+// Helpers to play a WAV at a speed. Used by AetherAudioModule.
 enum VoicePlayback {
   static let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
 
+  // Connects the player and speed nodes.
   static func connect(_ engine: AVAudioEngine, _ player: AVAudioPlayerNode, _ speed: AVAudioUnitTimePitch) {
     engine.attach(player); engine.attach(speed)
     engine.connect(player, to: speed, format: format)
     engine.connect(speed, to: engine.mainMixerNode, format: format)
   }
 
+  // WAV -> audio buffer.
   static func buffer(_ wav: VoiceWav) throws -> AVAudioPCMBuffer {
     guard let inputFormat = AVAudioFormat(standardFormatWithSampleRate: wav.sampleRate, channels: 1),
           let input = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(wav.samples.count)),
@@ -34,6 +37,7 @@ enum VoicePlayback {
     return output
   }
 
+  // The part of a buffer not played yet.
   static func remaining(_ buffer: AVAudioPCMBuffer, from offset: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
     guard offset < buffer.frameLength,
           let result = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength - offset),

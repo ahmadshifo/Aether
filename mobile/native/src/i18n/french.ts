@@ -38,7 +38,7 @@ export const frMono: typeof monoCopy.en = {
   vibrate: 'Vibrations', vibrateNote: 'Vibrer au démarrage d’une session.', hapticsUnavailable: 'Les vibrations sont indisponibles ou bloquées sur cet appareil.',
   motion: 'Animations décoratives', motionNote: 'Respecte le réglage de réduction des animations du téléphone.',
   warning: 'M’avertir spontanément', warningNote: 'Indisponible. La détection automatique des dangers n’est pas implémentée.',
-  local: 'Historique local', holdClear: 'Maintenir pour effacer l’historique', releaseClear: 'Relâcher pour effacer', clearOptions: 'Options d’effacement', clear: 'Tout effacer', clearTitle: 'Effacer l’historique local ?',
+  local: 'Votre historique', holdClear: 'Maintenir pour effacer l’historique', releaseClear: 'Relâcher pour effacer', clearOptions: 'Options d’effacement', clear: 'Tout effacer', clearTitle: 'Effacer l’historique local ?',
   clearBody: 'Les questions et photos locales de ce compte seront supprimées. Cette action est irréversible.', cleared: 'Historique local effacé',
   account: 'Compte', accountNote: 'Connecté sur cet appareil.', signOut: 'Se déconnecter', support: 'Bon à savoir', how: 'Mode d’emploi',
   helpIntro: 'Quelques étapes simples, à votre rythme.',

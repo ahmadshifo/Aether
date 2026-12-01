@@ -1,11 +1,14 @@
 import { encode64 } from './pcm';
 
+// The native player the WAV goes to.
 type Player = {
   play(wav: string, rate: number, id: string): Promise<'done' | 'cancelled'>;
   stopPlayback(): Promise<void>;
 };
 
 /** Derive the deadline from PCM duration, including WAV metadata chunks. */
+
+// How long a WAV may take to play before giving up.
 export function playbackDeadline(wav: Uint8Array, rate: number): number {
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   const tag = (at: number) => String.fromCharCode(...wav.subarray(at, at + 4));
@@ -27,6 +30,8 @@ export function playbackDeadline(wav: Uint8Array, rate: number): number {
 }
 
 /** A stopped iOS graph may leave its native completion promise unresolved. */
+
+// Plays a WAV and waits until it ends or is cancelled. Used by localVoice.ts.
 export async function playWav(audio: Player, wav: Uint8Array, rate: number, id: string,
   signal?: AbortSignal): Promise<'done' | 'cancelled'> {
   if (signal?.aborted) return 'cancelled';

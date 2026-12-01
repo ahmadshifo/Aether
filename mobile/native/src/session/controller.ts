@@ -10,9 +10,14 @@ import { ContactLookupError } from '../platform/contactErrors.ts';
 import { contactCopy } from '../i18n/contactCopy.ts';
 import { depthCopy } from '../i18n/depthCopy.ts';
 import { questionLanguage } from '../voice/spokenLanguage.ts';
-import { NearbyDetector, distanceIntent, sceneIntent, freshReading, measuredMeters, validDepthSnapshot, type DepthReading, type DepthSnapshot, type DepthState } from './depth.ts';
+import { NearbyDetector, distanceIntent, freshReading, measuredMeters, validDepthSnapshot, type DepthReading, type DepthSnapshot, type DepthState } from './depth.ts';
 // Development logging; __DEV__ does not exist when the logic tests run in plain Node.
+// True in a development build (extra logs).
 const dev = () => typeof __DEV__ !== 'undefined' && __DEV__;
+
+// ---------- what the controller needs from the app ----------
+
+// The camera the controller uses: release, depth readings, snapshots. Made by platform/camera.tsx.
 export interface CameraHandle {
   url?: string; release(): void;
   onEnded?(listener: () => void): void;
@@ -21,7 +26,10 @@ export interface CameraHandle {
   depthSnapshot?(): Promise<DepthSnapshot | null>;
 }
 // result's language: the language the words were actually spoken in, when known (see voice/spokenLanguage.ts).
+// Callbacks from speech recognition (voice/recognition.ts and localVoice.ts).
 export interface RecognitionEvents { start(): void; speechStart?(): void; result(text: string, final: boolean, confidence?: number, language?: Language): void; end(): void; error(code: string): void }
+
+// Everything the controller calls outside itself: voice, camera, server, storage. Wired up in screens/Account.tsx.
 export interface SessionPorts {
   ask?(request: AskRequest, signal: AbortSignal): Promise<AskResponse>;
   location?(signal: AbortSignal, timeoutMs?: number): Promise<HistoryLocation | undefined>;
@@ -75,9 +83,19 @@ export interface SessionPorts {
   /** Names what is close ahead for the spoken warning ("Careful: a closed door straight ahead, about 80 centimeters away."). */
   obstacle?(request: { session_id: string; language: Language; near_m: number; depth: DepthSnapshot }, signal: AbortSignal): Promise<string>;
 }
+
+// ---------- state ----------
+
+// SOS steps shown on the assistant screen.
 export type SosState = 'off' | 'countdown' | 'sending' | 'sent' | 'failed';
+
+// What the assistant screen shows (phase, camera, answer, warnings...).
 export type SessionState = { liveCall?: boolean; active: boolean; id?: string; startedAt?: string; phase: Phase; camera: boolean; cameraUrl?: string; depthState?: DepthState; depthMessage?: string; transport: Transport; registry: 'off' | 'pending' | 'registered' | 'failed'; transcript: string; answer?: Entry; error: string; cameraError: string; voiceError: string; cameraPaused: boolean; sos: SosState };
 const initial: SessionState = { active: false, phase: 'idle', camera: false, transport: 'off', registry: 'off', transcript: '', error: '', cameraError: '', voiceError: '', cameraPaused: false, sos: 'off' };
+
+// ---------- the session controller ----------
+
+// Runs one assistant session: camera, listening, questions, answers, commands, SOS. Used by Account.tsx and AssistantScreen.tsx.
 export class SessionController {
   private state = initial;
   private listeners = new Set<() => void>();
@@ -120,11 +138,25 @@ export class SessionController {
   private lastAt = 0;
   private language: Language = 'en';
   private ports: SessionPorts;
+
+  // Takes the ports from Account.tsx.
   constructor(ports: SessionPorts) { this.ports = ports; }
+
+  // Current state for React (useSyncExternalStore).
   getSnapshot = () => this.state;
+
+  // Lets React re-render when the state changes.
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+
+  // Merges a change into the state and tells the screen.
   private set(patch: Partial<SessionState>) { this.state = { ...this.state, ...patch }; this.listeners.forEach(fn => fn()); }
+
+  // True while this session (generation g) is still the running one.
   private valid(g: number) { return g === this.generation && this.state.active && this.ports.allowed(); }
+
+  // ---------- starting ----------
+
+  // Start button or "Hey Aether": opens session, voice and camera, greets, then listens.
   async start(language: Language) {
     if (!this.ports.allowed() || this.state.active) return;
     this.ports.stopSpeech(); const token = ++this.speechGeneration;
@@ -144,6 +176,8 @@ export class SessionController {
     this.sessionStartup = pending;
     try { await pending; } finally { if (this.sessionStartup === pending) this.sessionStartup = undefined; }
   }
+
+  // Registers the session with the server (POST /streams/start).
   private async openSession(g: number, id: string, token: number) {
     // Release wake-word dictation before feedback, camera acquisition, or greeting playback.
     try { await this.ports.prepareStart?.(); }
@@ -159,6 +193,8 @@ export class SessionController {
     if (!this.valid(g)) return;
     if (!this.ports.recognitionAvailable && this.state.phase !== 'paused') this.set({ phase: 'unavailable', voiceError: 'native_required' });
   }
+
+  // Prepares the voice (local laptop voice or the phone's).
   private async openVoice(g: number, token: number) {
     const valid = () => this.valid(g) && token === this.speechGeneration;
     if (!valid()) return;
@@ -173,6 +209,8 @@ export class SessionController {
     await this.listen(g);
     if (valid() && result === 'error') this.set({ voiceError: 'tts_failed' });
   }
+
+  // Opens the camera and starts sending video and watching depth.
   private async openCamera(g: number, id: string) {
     const token = ++this.cameraGeneration;
     const current = () => this.valid(g) && token === this.cameraGeneration && !this.state.cameraPaused;
@@ -194,6 +232,8 @@ export class SessionController {
       this.publishCamera(g, id, capture);
     } catch { if (current()) this.set({ camera: false, cameraError: 'camera_denied', depthState: 'unavailable' }); }
   }
+
+  // Checks depth readings and starts nearby-obstacle warnings.
   private monitorDepth(g: number, camera: CameraHandle) {
     clearInterval(this.depthTimer);
     const read = camera.readDepth;
@@ -216,6 +256,8 @@ export class SessionController {
   }
   private obstacleBusy = false;
   /** Says what is close, where and how far. Waits at most 2.5 s for the AI to name it; else says the distance alone. */
+
+  // Says what is near (POST /obstacle), or just the distance if the server is slow.
   private async obstacleWarning(g: number, camera: CameraHandle, nearM: number | undefined) {
     this.obstacleBusy = true;
     try {
@@ -239,6 +281,8 @@ export class SessionController {
       await this.speakText(text, lang, true, { interruptible: false, resumeOnError: true });
     } finally { this.obstacleBusy = false; }
   }
+
+  // Sends the camera to the video server (WebRTC/WHIP).
   private publishCamera(g: number, id: string, capture: CameraHandle) {
     const p = ++this.publisherGeneration;
     this.publisher?.stop(); this.publisher = undefined;
@@ -251,6 +295,8 @@ export class SessionController {
     } catch { if (valid()) this.set({ transport: 'failed' }); }
   }
   /** The video link changed: show it, and say so when it drops or comes back. */
+
+  // Says "connection lost" / "connected again" when the video link changes.
   private linkChanged(transport: Transport) {
     const warning = connectionWarning(this.state.transport, transport, this.linkConnected, this.lostSaid);
     if (transport === 'connected') { this.linkConnected = true; this.lostSaid = false; }
@@ -259,6 +305,8 @@ export class SessionController {
     if (warning) this.warn(warning);
   }
   /** The dashboard shows the battery: sent when the whole percent or charging changes. */
+
+  // Sends the battery to the server and warns at 20 % and 10 %.
   private reportBattery(level: number, charging: boolean) {
     if (!this.state.id || !(level >= 0 && level <= 1)) return;
     const key = `${Math.round(level * 100)}:${charging}`;
@@ -266,6 +314,10 @@ export class SessionController {
     this.lastBattery = key;
     void this.ports.reportBattery?.(this.state.id, level * 100, charging).catch(() => { this.lastBattery = ''; });
   }
+
+  // ---------- caregiver call ----------
+
+  // A caregiver call starts: pause listening and let the call use the audio.
   async beginLiveVoice(announce: () => Promise<void>) {
     const g = this.generation;
     if (!this.valid(g) || this.state.sos === 'countdown' || this.state.sos === 'sending') return false;
@@ -279,14 +331,22 @@ export class SessionController {
     // can stop its playout and falsely trigger the device-recognition fallback.
     this.set({ phase: 'paused' }); return true;
   }
+
+  // The call ended: go back to listening.
   finishLiveVoice() {
     if (!this.state.liveCall) return;
     this.set({ liveCall: false });
     this.ports.stopSpeech();
     if (this.state.active) void this.listen(this.generation);
   }
+
+  // Hang up button.
   endLiveVoice() { if (this.liveHangup) this.liveHangup(); else this.finishLiveVoice(); }
   /** Says a warning now if the phone is just listening; otherwise as soon as it is listening again. */
+
+  // ---------- spoken warnings ----------
+
+  // Queues a battery or connection warning to say once.
   private warn(warning: Warning) {
     // A newer connection warning replaces an older one that wasn't said yet ("lost" then "back" = nothing to say).
     if (warning === 'connectionBack' && this.pendingWarnings.includes('connectionLost')) {
@@ -296,11 +356,15 @@ export class SessionController {
     if (!this.pendingWarnings.includes(warning)) this.pendingWarnings.push(warning);
     if (this.state.phase === 'listening') this.sayWarnings();
   }
+
+  // Says the queued warnings when the assistant is listening.
   private sayWarnings() {
     if (this.state.liveCall || !this.pendingWarnings.length || this.state.sos === 'countdown' || this.state.sos === 'sending') return;
     const text=this.pendingWarnings.map(warning => warningCopy[this.language][warning]).join(' ');
     this.pendingWarnings=[]; void this.say(text);
   }
+
+  // Retry button after the video stream failed.
   retryStream() {
     const g = this.generation, id = this.state.id;
     if (!this.valid(g) || !id || !this.capture || !this.ports.streamingAvailable) return;
@@ -313,6 +377,10 @@ export class SessionController {
     }
     if (this.state.transport === 'failed') this.publishCamera(g, id, this.capture);
   }
+
+  // ---------- listening ----------
+
+  // Listens for one question or command and handles what was heard.
   private async listen(g: number) {
     if (!this.valid(g) || !this.ports.recognitionAvailable || this.state.liveCall) return;
     await this.silenceInput();
@@ -378,12 +446,16 @@ export class SessionController {
       if (valid()) { this.stop(); this.set({ phase: 'error', voiceError: 'recognition_denied' }); }
     }
   }
+
+  // Tries listening again after a short wait (errors, silence).
   private retry(g: number) {
     if (this.retryTimer) return;
     if (++this.retries > 3) { this.pause(); this.set({ voiceError: 'recognition_failed' }); return; }
     this.set({ phase: 'starting' });
     this.retryTimer = setTimeout(() => { this.retryTimer = undefined; if (this.valid(g)) void this.listen(g); }, 400 * this.retries);
   }
+
+  // Stops the microphone before speaking.
   private async silenceInput() {
     this.recognitionGeneration++; this.recognitionRequest?.abort(); this.recognitionRequest = undefined;
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
@@ -393,7 +465,13 @@ export class SessionController {
     this.silencing = Promise.allSettled([previous, stop ? stop() : pending?.then(release => release())]).then(() => {});
     await this.silencing;
   }
+
+  // ---------- questions ----------
+
+  // A typed question (preview builds only).
   async typedQuestion(text: string) { if (this.ports.preview) await this.question(text, 'typed'); }
+
+  // One question: local distance, depth snapshot, photo, POST /ask, then speak the answer.
   private async question(text: string, input: 'speech' | 'typed', spoken?: Language) {
     const g = this.generation;
     if (this.state.liveCall) return;
@@ -425,10 +503,10 @@ export class SessionController {
     if (intent === 'target' && !this.capture?.depthSnapshot) { await local(copy.unavailable); return; }
     const request = new AbortController(); this.questionRequest = request;
     // Capture at final question time, before speech shutdown or any answer work.
-    // A scene question ("what's in front of me?") also sends the depth snapshot when the camera has one, so the
-    // answer can say how far the object at the centre is. Without one it is asked exactly as before.
-    const scene = !intent && sceneIntent(text);
-    const depthFrame = intent === 'target' || scene ? this.capture?.depthSnapshot?.().catch(() => null) : undefined;
+    // Every camera question also sends the depth snapshot when the camera has one, so the answer can say how far
+    // the object at the centre is ("where are my keys?", "is there a chair?", not only "what's in front of me?").
+    // The server uses it only for questions about the current view. Without one it is asked exactly as before.
+    const depthFrame = this.capture?.depthSnapshot?.().catch(() => null);
     const frame = intent ? undefined : this.capture?.snapshot?.().catch(() => undefined);
     // Preserve the view at question time. Optional reverse geocoding must leave time to upload it.
     const place = this.ports.location?.(request.signal, intent === 'target' ? 1500 : undefined).catch(() => undefined);
@@ -463,12 +541,22 @@ export class SessionController {
     this.ports.buzz?.(2);  // two buzzes: the answer is ready
     await this.play(entry, true);
   }
+
+  // ---------- speaking ----------
+
+  // Replays a saved answer (History or "read it again").
   async replay(entry: Entry) { if (this.ports.allowed()) await this.play(entry, this.state.active && this.state.phase !== 'paused' && entry === this.state.answer); }
+
+  // Speaks an answer.
   private play(entry: Entry, resume: boolean) { return this.speakText(entry.answer, entry.language, resume); }
   /** Says a short sentence in the session's language, then goes back to listening. */
+
+  // Speaks a short sentence in the session language.
   private say(text: string) { return this.speakText(text, this.language, true); }
   /** Releases question dictation before speaking; a separate guarded listener handles interruptions.
    *  Resolves to true only when the whole text was spoken (not stopped, replaced or talked over). */
+
+  // Speaks text (local voice or phone voice), listens for interruptions, then resumes listening.
   private async speakText(text: string, language: Language, resume: boolean,
     options: { interruptible?: boolean; resumeOnError?: boolean } = {}): Promise<boolean> {
     if (this.state.liveCall) { if (resume) void this.listen(this.generation); return false; }
@@ -510,6 +598,8 @@ export class SessionController {
    * Spoken Stop phrases and the phone's own voice are ignored. Cancelling an SOS
    * countdown remains available. Recognition may end during a long answer and restart.
    */
+
+  // While speaking, listens so the user can talk over the answer.
   private listenForStop(g: number, token: number, speaking: string) {
     if (!this.ports.recognitionAvailable || this.stopRequest) return;
     const request = new AbortController(); this.stopRequest = request;
@@ -539,6 +629,8 @@ export class SessionController {
       },
     }, request.signal, { duringPlayback: true }).catch(() => async () => {});
   }
+
+  // Stops that interruption listener.
   private async endStopListener() {
     const pending = this.stopListener, request = this.stopRequest;
     this.stopListener = undefined; this.stopRequest = undefined;
@@ -548,6 +640,10 @@ export class SessionController {
   // ---------- spoken commands ----------
 
   /** Runs a spoken command; the phone always answers out loud, then keeps listening. */
+
+  // ---------- voice commands ----------
+
+  // Runs a voice command (repeat, slower, camera off, SOS, time, battery...).
   private async command(kind: Command, text = '') {
     const g = this.generation;
     if (!this.valid(g)) return;
@@ -613,6 +709,8 @@ export class SessionController {
    * "Call Mom": an ordinary call, not an emergency (no alert, no flashlight). A spoken number ("call 03 123 456")
    * is called as it is; a name is looked up in the phone's contacts.
    */
+
+  // "Call Mom": finds the contact and calls.
   private async callByName(g: number, name: string) {
     const copy = commandCopy[this.language];
     const digits = name.replace(/[\s\-().]/g, '');
@@ -634,6 +732,8 @@ export class SessionController {
   }
 
   /** Release the camera for the SOS flashlight: stops the camera and the stream, keeps the session and the microphone. */
+
+  // "Camera off": releases the camera and tells the server.
   private pauseCamera(g: number) {
     if (!this.valid(g)) return;
     this.cameraGeneration++;
@@ -652,6 +752,10 @@ export class SessionController {
   }
 
   /** "I need help": warns out loud, waits SOS_DELAY_SECONDS for "cancel", then sends the alert and calls. */
+
+  // ---------- SOS ----------
+
+  // "I need help": 5-second countdown the user can cancel.
   private async startSos(g: number) {
     if (this.state.sos === 'countdown' || this.state.sos === 'sending') return;
     this.set({ sos: 'countdown' });
@@ -663,6 +767,7 @@ export class SessionController {
     this.sosTimer = setTimeout(() => { this.sosTimer = undefined; void this.sendSos(g); }, SOS_DELAY_SECONDS * 1000);
   }
 
+  // Sends the SOS (POST /sos) and calls the emergency contact.
   private async sendSos(g: number) {
     if (!this.valid(g) || this.state.sos !== 'countdown') return;
     const copy = commandCopy[this.language];
@@ -697,8 +802,15 @@ export class SessionController {
     await this.ports.call!(number!).catch(() => {});
   }
 
+  // ---------- controls from the screen ----------
+
+  // Stop button while speaking.
   stopPlayback() { this.speechGeneration++; this.ports.stopSpeech(); if (['speaking', 'greeting'].includes(this.state.phase)) this.set({ phase: this.state.active ? 'paused' : 'idle' }); }
+
+  // App went to the background: pause.
   pause() { this.questionGeneration++; this.questionRequest?.abort(); this.stopPlayback(); void this.silenceInput(); if (this.state.active) this.set({ phase: 'paused', transcript: '' }); }
+
+  // App came back: resume listening.
   resume() {
     const g = this.generation;
     const resume = () => {
@@ -710,7 +822,11 @@ export class SessionController {
     // A fast language change/Resume must still wait for wake-word microphone release.
     if (this.sessionStartup) void this.sessionStartup.then(resume); else resume();
   }
+
+  // Language changed in the app.
   changeLanguage(lang: Language) { if (lang === this.language) return; this.language = lang; this.set({ depthMessage: undefined }); this.pause(); }
+
+  // Stop button: ends the session and releases camera and microphone.
   stop(background = false) {
     this.liveHangup?.();
     const id = this.state.id, wasActive = this.state.active;
@@ -727,5 +843,7 @@ export class SessionController {
     this.set({ ...initial, id, startedAt: this.state.startedAt, answer: undefined, cameraUrl: undefined, depthState: undefined, depthMessage: undefined, phase: background ? 'paused' : 'idle' });
     if (wasActive && id && this.ports.streamingAvailable) void this.ports.register('stop', id).catch(() => {});
   }
+
+  // Screen closed: stop and forget listeners.
   dispose() { this.stop(); this.listeners.clear(); }
 }

@@ -34,6 +34,9 @@ ENV_FILE = Path(__file__).resolve().parents[1] / "api" / ".env"
 LIVE_PATH = re.compile(r"^live/([0-9a-fA-F-]{36})$")
 
 
+# ---------- settings ----------
+
+# One setting from the environment or api/.env.
 def setting(name: str, default: str) -> str:
     try:
         values = dotenv_values(ENV_FILE, interpolate=False)
@@ -43,45 +46,61 @@ def setting(name: str, default: str) -> str:
     return default if value is None else str(value).strip()
 
 
+# True unless a setting is off/false/0/no.
 def switch(name: str, default: str = "on") -> bool:
     return setting(name, default).lower() not in ("off", "false", "0", "no")
 
 
 # ---------- analysis services ----------
 
+# ---------- stand-ins when AI is off ----------
+
+# OCR that reads nothing (no key).
 class NoAIOCR:
+    # Empty text.
     def extract_text(self, image):
         return OCRResult(text="", model="none", has_text=False, raw_markdown="")
 
 
+# Vision that sees nothing (no key).
 class NoAIVision:
+    # No objects, uncertain.
     def analyze_image(self, image):
         return VisionResult(objects=[], caption="", model="none", uncertain=True)
 
 
+# No search vectors (no OpenAI key).
 class NoAIEmbedding:
     available = False  # the pipeline then saves frames without a search vector instead of failing them
 
+    # Never used.
     def embed_frame(self, ocr_text=None, objects=None, caption=None):
         return None  # Never reached: empty metadata skips embedding.
 
+    # Search by meaning is off without the key.
     def embed_query(self, query):
         raise RuntimeError("No embedding service without an OpenAI key.")
 
 
+# True with an OpenAI key and AI analysis on.
 def ai_available() -> bool:
     return switch("MULTIMEDIA_AI_ANALYSIS") and bool(setting("OPENAI_API_KEY", ""))
 
 
+# True with a Gemini key and AI analysis on.
 def gemini_captions_available() -> bool:
     return switch("MULTIMEDIA_AI_ANALYSIS") and bool(setting("GEMINI_API_KEY", ""))
 
 
+# True when OCR is on.
 def ocr_available() -> bool:
     return switch("MULTIMEDIA_AI_ANALYSIS") and switch("MULTIMEDIA_OCR")
 
 
 
+# ---------- analysis services ----------
+
+# Picks the OCR, vision and embedding services. Used by build_live.
 def analysis_services():
     """(ocr, vision, embedding, real). Local OCR needs no key; cloud services use configured keys:
     reading text (OCR) uses the local Docker service; captions/objects and search vectors need the OpenAI key.
@@ -105,15 +124,20 @@ def analysis_services():
 
 # ---------- per-session pipeline ----------
 
+# ---------- per-session pipeline ----------
+
+# Used by CombinedLivePipeline and keep_frames.
 def redact_before_reading(inner, image):
     """With card blur on (a RedactingRepository), blur cards before the frame goes to OCR or storage."""
     from processing.card_redact import RedactingRepository, redact_cards
     return redact_cards(image)[0] if isinstance(inner.repository, RedactingRepository) else image
 
 
+# Made by make_runner for each phone session.
 class CombinedLivePipeline:
     """What LiveMultimediaRunner calls for every sampled frame."""
 
+    # Keeps the inner pipeline, RAM memory and face blurrer.
     def __init__(self, inner: MultimediaPipeline, memory, blurrer=None, save_every_seconds: float = 15.0,
                  clock=lambda: datetime.now(UTC)):
         self.inner, self.memory, self.blurrer = inner, memory, blurrer
@@ -124,6 +148,7 @@ class CombinedLivePipeline:
         self._last_save = None
         self.faces_blurred = 0
 
+    # Each sampled frame: blur faces, keep in RAM, save one every 15 s.
     def process_live_frame(self, image, session_id, *, captured_at, source_frame_index, elapsed_ms, dry_run=False):
         if self.blurrer is not None:
             try:
@@ -150,6 +175,7 @@ class CombinedLivePipeline:
         return outcome
 
 
+# Called by POST /api/v1/frames/keep (api/routes.py).
 def keep_frames(inner: MultimediaPipeline, frames) -> list[str]:
     """Analyze and save frames an answer used, under their memory frame_id (no duplicate/blur filter:
     the answer already relied on them). An AI failure stores empty metadata rather than losing the image."""
@@ -169,6 +195,7 @@ def keep_frames(inner: MultimediaPipeline, frames) -> list[str]:
     return saved
 
 
+# Used by keep_frames.
 def _analyze_kept_frame(inner: MultimediaPipeline, image) -> dict:
     """Text, objects, caption and search vector for one kept frame. A step that fails is logged and left empty."""
     from processing.caption_service import get_caption
@@ -195,6 +222,9 @@ def _analyze_kept_frame(inner: MultimediaPipeline, image) -> dict:
 
 # ---------- automatic start/stop ----------
 
+# ---------- automatic start/stop ----------
+
+# Used by LiveIngestManager.poll_once.
 def live_sessions(api_url: str | None = None, timeout: float = 2.0) -> set[UUID]:
     """Session IDs whose `live/<id>` stream is publishing in MediaMTX (API enabled by npm start)."""
     base = (api_url or setting("MEDIAMTX_API_URL", "http://127.0.0.1:9997")).rstrip("/")
@@ -211,9 +241,11 @@ def live_sessions(api_url: str | None = None, timeout: float = 2.0) -> set[UUID]
     return sessions
 
 
+# Started by api/main.py at startup.
 class LiveIngestManager:
     """Polls MediaMTX; one LiveMultimediaRunner per publishing session, stopped when the stream ends."""
 
+    # Keeps how to make runners and how often to poll.
     def __init__(self, make_runner, poll_seconds: float = 2.0, list_sessions=live_sessions):
         self.make_runner, self.poll_seconds, self.list_sessions = make_runner, poll_seconds, list_sessions
         self.active = {}
@@ -221,11 +253,13 @@ class LiveIngestManager:
         self._stop = threading.Event()
         self._thread = None
 
+    # True while a runner's thread is alive.
     @staticmethod
     def _running(runner) -> bool:
         thread = getattr(runner, "_coordinator", None)
         return thread is not None and thread.is_alive()
 
+    # Starts a runner for each new stream, stops it when the stream ends.
     def poll_once(self):
         try:
             live = self.list_sessions()
@@ -245,16 +279,19 @@ class LiveIngestManager:
             except Exception as error:
                 log.error("Session %s: live ingestion could not start (%s)", session_id, type(error).__name__)
 
+    # Polls every 2 s until stopped.
     def _loop(self):
         while not self._stop.is_set():
             self.poll_once()
             self._stop.wait(self.poll_seconds)
 
+    # Starts the watcher thread.
     def start(self):
         self._thread = threading.Thread(target=self._loop, name="aether-live-watcher", daemon=True)
         self._thread.start()
         return self
 
+    # Stops the watcher and every runner (shutdown).
     def stop(self, timeout: float = 10.0):
         self._stop.set()
         # The watcher may be in the middle of poll_once, starting or removing a runner: let it finish first,
@@ -271,10 +308,12 @@ class LiveIngestManager:
                 pass
 
 
+# True -> on, False -> off (startup log).
 def _on_off(enabled) -> str:
     return "on" if enabled else "off"
 
 
+# Called by api/main.py.
 def build_live(repository, memory):
     """(manager, inner pipeline) wired from api/.env; the manager is not started yet."""
     from processing.card_redact import RedactingRepository
@@ -295,6 +334,7 @@ def build_live(repository, memory):
     keeper = MultimediaPipeline(ocr_service=ocr, vision_service=vision, embedding_service=embedding,
                                 repository=repository, mocked=not real)
 
+    # A runner for one phone session.
     def make_runner(session_id):
         inner = MultimediaPipeline(ocr_service=ocr, vision_service=vision, embedding_service=embedding,
                                    repository=repository, mocked=not real)

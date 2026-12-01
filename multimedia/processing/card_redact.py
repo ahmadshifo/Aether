@@ -37,6 +37,7 @@ LONG_NUMBER = re.compile(r"(?<![\w])\d(?:[ \-.]?\d){7,}(?![\w])")
 HIDDEN = "[number hidden]"
 
 
+# Used by redact_cards.
 def find_cards(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     """Boxes (x, y, w, h) around card-shaped rectangles."""
     height, width = image.shape[:2]
@@ -49,6 +50,7 @@ def find_cards(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     return [box for box in boxes if box is not None]
 
 
+# Used by find_cards.
 def _card_box(contour, width: int, height: int):
     """The padded (x, y, w, h) box if this contour is a card-shaped rectangle, otherwise None."""
     hull = cv2.convexHull(contour)
@@ -72,6 +74,7 @@ def _card_box(contour, width: int, height: int):
     return left, top, right - left, bottom - top
 
 
+# Used before saving or reading a frame.
 def redact_cards(image: np.ndarray) -> tuple[np.ndarray, int]:
     """A copy with every card-shaped area pixelated and blurred, and how many were found."""
     boxes = find_cards(image)
@@ -83,6 +86,7 @@ def redact_cards(image: np.ndarray) -> tuple[np.ndarray, int]:
     return result, len(boxes)
 
 
+# Used by redact_cards.
 def _pixelate_and_blur(region: np.ndarray, w: int, h: int) -> np.ndarray:
     """The region in coarse blocks, then softened so the blocks don't look like a grid."""
     small = cv2.resize(region, (max(1, w // BLOCK_SIZE), max(1, h // BLOCK_SIZE)), interpolation=cv2.INTER_AREA)
@@ -91,22 +95,27 @@ def _pixelate_and_blur(region: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.GaussianBlur(pixelated, (kernel, kernel), 0)
 
 
+# Used by RedactingRepository.
 def redact_text(text: str | None) -> str | None:
     """The read text with every long number hidden ("Card 4532 7714 0091 2245" -> "Card [number hidden]")."""
     return LONG_NUMBER.sub(HIDDEN, text) if text else text
 
 
+# Used by live_service when card blur is on.
 class RedactingRepository:
     """The frame repository, but every image (and the text read from it) is redacted before save_frame stores it.
     Everything else is passed straight through to the real repository."""
 
+    # Wraps the real repository.
     def __init__(self, repository):
         self._repository = repository
         self.cards_blurred = 0
 
+    # Everything else goes to the real repository.
     def __getattr__(self, name):
         return getattr(self._repository, name)
 
+    # Blurs cards and hides long numbers, then saves.
     def save_frame(self, session_id, captured_at, image, *args, **kwargs):
         # Fail-safe, like face blur: if redaction fails the error goes up and this frame is not saved,
         # so a card is never stored unblurred.

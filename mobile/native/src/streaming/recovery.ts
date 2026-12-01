@@ -1,7 +1,10 @@
 import type { Transport } from './whip.ts';
+
+// Anything that can start and stop sending video.
 type Publisher = { start(): Promise<void>; stop(): void };
 // Every retry owns a fresh peer connection, but keeps the session id and camera track.
 // Stop cancels retries; neither backgrounding nor a late POST can reopen a session.
+// Restarts the video publisher after it drops, with growing waits. Used by camera.tsx.
 export class RecoveringPublisher implements Publisher {
   private child?: Publisher;
   private started = false;
@@ -12,7 +15,11 @@ export class RecoveringPublisher implements Publisher {
   private stable?: ReturnType<typeof setTimeout>;
   constructor(private create: (state: (value: Transport) => void) => Publisher, private state: (value: Transport) => void,
     private delays = [1000, 2500, 5000], private stableMs = 30000) {}
+
+  // Starts sending.
   async start() { if (this.started || this.stopped) return; this.started = true; await this.attempt(); }
+
+  // One try; schedules the next on failure.
   private async attempt() {
     if (this.stopped) return;
     const g = ++this.generation;
@@ -38,6 +45,8 @@ export class RecoveringPublisher implements Publisher {
       await this.child.start();
     } catch { failure(); }
   }
+
+  // Stops for good.
   stop() {
     if (this.stopped) return;
     this.stopped = true; this.generation++; clearTimeout(this.timer); clearTimeout(this.stable);

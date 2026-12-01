@@ -12,6 +12,7 @@ ENV_FILE = Path(__file__).with_name(".env")
 AUTH_ENV_FILE = Path(__file__).resolve().parents[2] / "web" / "ai-backend" / ".env"
 
 
+# API settings from api/.env (CORS, limits).
 @dataclass(frozen=True)
 class ApiSettings:
     host: str = "127.0.0.1"
@@ -20,6 +21,7 @@ class ApiSettings:
     jwt_secret: str | None = field(default=None, repr=False)
     refresh_max_days: float = 7.0
 
+    # Checks the values.
     def __post_init__(self):
         if not isinstance(self.host, str) or not self.host.strip():
             raise ValueError("API_HOST must be a hostname or IP address.")
@@ -37,11 +39,14 @@ class ApiSettings:
         if self.jwt_secret is not None and (not isinstance(self.jwt_secret, str) or not self.jwt_secret.strip()):
             raise ValueError("JWT_SECRET must be nonempty when configured.")
 
+    # Reads them from the environment.
     @classmethod
     def from_env(cls):
         try:
             values = dotenv_values(ENV_FILE, interpolate=False)
             auth = dotenv_values(AUTH_ENV_FILE, interpolate=False)
+
+            # One setting.
             def get(name, default=None):
                 return os.environ.get(name, values.get(name, default))
             origins = get("API_CORS_ORIGINS")

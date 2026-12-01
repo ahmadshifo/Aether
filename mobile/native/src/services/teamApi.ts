@@ -4,9 +4,16 @@ import type { HistoryLocation, Language } from '../shared/types.ts';
 import { parseHistoryLocation } from '../storage/historyLocation.ts';
 import type { DepthSnapshot } from '../session/depth.ts';
 
+// Body of POST /api/v1/ask.
 export type AskRequest = { session_id: string; question_id: string; question: string; language: Language; location?: HistoryLocation; depth?: DepthSnapshot };
+
+// Reply of /ask.
 export type AskResponse = { question_id: string; answer: string; language: Language; uncertain: boolean; evidence_frame_ids: string[]; location?: HistoryLocation };
+
+// True for a UUID string.
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
+
+// Checks the /ask reply matches the question. Used by createTeamApi.
 export function parseAnswer(value: unknown, request: AskRequest): AskResponse {
   const answer = value as Partial<AskResponse> | null;
   if (!answer || answer.question_id !== request.question_id || answer.language !== request.language
@@ -17,7 +24,12 @@ export function parseAnswer(value: unknown, request: AskRequest): AskResponse {
   return { question_id: answer.question_id, answer: answer.answer, language: answer.language,
     uncertain: answer.uncertain, evidence_frame_ids: [...new Set(answer.evidence_frame_ids)], ...(location ? { location } : {}) };
 }
+
+// ---------- backend calls ----------
+
+// The phone's calls to the AI backend: ask, obstacle, SOS, camera, device, settings. Made in Account.tsx.
 export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onUnauthorized = () => {}, timeoutMs?: number) {
+  // One JSON request with the login cookie.
   async function send(path: string, method: string, body: unknown, signal: AbortSignal) {
     let response: Response;
     try { response = await boundedFetch(origin + path, { method, signal, credentials: 'include', cache: 'no-store',
@@ -85,10 +97,15 @@ export function createTeamApi(origin: string, fetcher: typeof fetch = fetch, onU
     },
   };
 }
+
+// ---------- feature check (Connection screen) ----------
+
+// Whether a backend feature answers.
 export type Availability = 'available' | 'missing' | 'unknown';
 export type TeamFeatures = Record<'answers' | 'history' | 'profile' | 'streams', Availability>;
 export const unknownFeatures: TeamFeatures = { answers: 'unknown', history: 'unknown', profile: 'unknown', streams: 'unknown' };
 // Presence in OpenAPI proves that a route is mounted, not that AI/DB providers work.
+// Checks which backend features answer. Used by the Connection screen.
 export async function inspectTeamApi(origin: string, fetcher: typeof fetch = fetch): Promise<TeamFeatures> {
   try {
     const response = await boundedFetch(`${origin}/openapi.json`, { credentials: 'omit' }, 5000, fetcher);

@@ -78,6 +78,9 @@ ANSWERS = {
 CANE_WORDS = re.compile(r"cane|guide|عصا|مرشد|canne", re.IGNORECASE)
 
 
+# ---------- answer shape ----------
+
+# One answer: text, unsure flag, evidence frame IDs and which mode found them. Returned to routes.py /ask.
 @dataclass(frozen=True)
 class Answer:
     text: str
@@ -86,6 +89,9 @@ class Answer:
     mode: str
 
 
+# ---------- finding the right pictures ----------
+
+# Picks latest / recent / history from the question's words. Used by answer() and history_answer.py.
 def choose_mode(question: str) -> str:
     if HISTORY_WORDS.search(question):
         return "history"
@@ -94,6 +100,7 @@ def choose_mode(question: str) -> str:
     return "latest"
 
 
+# The time a frame was taken, or None. Used by fresh_camera_frames and _pictures.
 def _captured(frame: dict) -> datetime | None:
     try:
         return datetime.fromisoformat(str(frame["captured_at"]).replace("Z", "+00:00"))
@@ -101,6 +108,7 @@ def _captured(frame: dict) -> datetime | None:
         return None
 
 
+# Keeps only the newest frame taken after the question. Used by find_evidence.
 def fresh_camera_frames(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
     """Current-view evidence must have arrived after this question, never an earlier scene."""
     dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None
@@ -111,6 +119,7 @@ def fresh_camera_frames(frames: list[dict], asked_at: datetime, limit: int) -> l
     return [frame for _, frame in dated[:min(1, limit)]]
 
 
+# Asks the multimedia service for frames, waiting a little for a fresh one. Used by answer().
 def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at: datetime | None = None,
                   wait: float = 0.0, sleep=time.sleep, startup: float = 0.0,
                   clock=time.monotonic) -> tuple[str, list[dict]]:
@@ -133,6 +142,9 @@ def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at
     return mode, frames
 
 
+# ---------- describing the pictures ----------
+
+# Downloads each frame's JPEG with its age. Used by describe().
 def _pictures(memory: MemoryClient, frames: list[dict], now: datetime) -> list[tuple[bytes, float]]:
     """The frames' JPEGs with how many seconds ago each was taken. A frame that is already gone is skipped."""
     pictures = []
@@ -144,6 +156,7 @@ def _pictures(memory: MemoryClient, frames: list[dict], now: datetime) -> list[t
     return pictures
 
 
+# Sends the question and pictures to Gemini (or local OCR for reading) and returns the answer. Used by answer().
 def describe(question: str, language: str, frames: list[dict], memory: MemoryClient | None = None,
              now: datetime | None = None, measured: tuple[bytes, str] | None = None) -> tuple[str, bool]:
     """One short answer about the frames, or an honest message when that isn't possible."""
@@ -173,6 +186,7 @@ def describe(question: str, language: str, frames: list[dict], memory: MemoryCli
     return text, uncertain
 
 
+# True while the lens is covered. Used by answer() to say so instead of describing old pictures.
 def camera_blocked(memory: MemoryClient, session_id: str) -> bool:
     """True while the live picture is almost black (a finger or object over the lens, phone face down).
     Such frames are never used as evidence, so without this the user would only hear "I can't see anything"."""
@@ -182,6 +196,9 @@ def camera_blocked(memory: MemoryClient, session_id: str) -> bool:
         return False
 
 
+# ---------- main entry ----------
+
+# Answers one phone question: history, distance or camera. Called by POST /api/v1/ask in routes.py.
 def answer(question: str, language: str, session_id: str, memory: MemoryClient | None = None,
            asked_at: datetime | None = None, wait: float | None = None, user_id: str | None = None,
            depth: metric_depth.DepthSnapshot | None = None) -> Answer:
@@ -204,7 +221,7 @@ def answer(question: str, language: str, session_id: str, memory: MemoryClient |
     # describing older pictures from before it was covered.
     if mode in ("latest", "recent") and camera_blocked(memory, session_id):
         return Answer(vision_provider.BLOCKED[language], True, [frame["frame_id"] for frame in frames], mode)
-    # "What's in front of me?" with a fresh depth snapshot: the answer also says how far the centre object is.
+    # Any question about the current view with a fresh depth snapshot: the answer also says how far the centre object is.
     measured = metric_depth.measured_picture(question, language, depth, asked_at or datetime.now(UTC)) \
         if mode == "latest" else None
     text, uncertain = describe(question, language, frames, memory, measured=measured) if measured else \

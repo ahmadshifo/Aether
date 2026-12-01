@@ -9,6 +9,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // SOS flashlight. CameraManager.setTorchMode lights the flash without opening a camera, so it keeps shining
 // while the call screen is in front. It needs no permission. It fails only if a camera is in use, which is why
 // the app releases its streaming camera before switching the torch on.
+// Flashlight on/off for SOS. Used by platform/sosAlarm.ts.
 class AetherTorchModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AetherTorch")
