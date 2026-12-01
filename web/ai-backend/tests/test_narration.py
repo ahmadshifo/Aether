@@ -85,15 +85,25 @@ class Narration(unittest.TestCase):
         self.assertEqual(self.step(memory)["reason"], "same_scene")
         self.assertEqual(len(self.sent), 1)
 
-    def test_no_second_look_within_five_seconds_or_right_after_an_obstacle_warning(self):
-        self.replies = [gemini("A door on your left")]
+    def test_a_small_change_like_a_moving_hand_is_dropped_without_an_ai_look(self):
+        self.replies = [gemini("A desk ahead")]
+        self.step(FakeMemory(shade=100))
+        self.clock.now += 3
+        self.assertEqual(self.step(FakeMemory(shade=115))["reason"], "same_scene")   # 15 apart: same view
+        self.assertEqual(len(self.sent), 1)
+
+    def test_no_second_look_within_two_seconds_or_right_after_an_obstacle_warning(self):
+        self.replies = [gemini("A door on your left"), gemini("A table ahead")]
         self.step(FakeMemory())
-        self.clock.now += 2
+        self.clock.now += 1
         self.assertEqual(self.step(FakeMemory(shade=200))["reason"], "too_soon")
+        # The changed view was not marked as seen: one second later it is looked at.
+        self.clock.now += 1
+        self.assertEqual(self.step(FakeMemory(shade=200))["reason"], "said")
         self.clock.now += 10
         obstacle._last_call["user-a"] = self.clock.now - 1
         self.assertEqual(self.step(FakeMemory(shade=10))["reason"], "too_soon")
-        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(len(self.sent), 2)
 
     def test_a_changed_view_is_looked_at_and_gemini_hears_what_was_already_said(self):
         self.replies = [gemini("A door on your left"), gemini("A sign ahead says EXIT", "text")]

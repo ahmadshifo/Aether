@@ -74,8 +74,9 @@ export class UtteranceBuffer {
       return null;
     } else this.silence += count;
     this.chunks.push(pcm); this.samples += count;
-    // Allow a normal pause inside a question, especially when switching languages.
-    if (this.samples >= 240000 || this.silence >= 17600) {
+    // 0.9 s of quiet (14 400 samples at 16 kHz) ends the question: short enough to feel quick,
+    // long enough for a normal pause between words.
+    if (this.samples >= 240000 || this.silence >= 14400) {
       const result = this.voiced >= 2400 ? wav16(this.chunks) : null;
       this.clear(); return result;
     }

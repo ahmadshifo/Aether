@@ -4,7 +4,7 @@ The only caption provider: returns a VisionResult with the shared VISUAL_INSTRUC
 database and dashboard don't change. Settings in multimedia/api/.env:
 - GEMINI_API_KEY               the Google AI Studio key (never commit it)
 - GEMINI_MODEL                 default gemini-3.1-flash-lite
-- GEMINI_CAPTION_MIN_SECONDS   at most one caption request per this many seconds (default 60), because the
+- GEMINI_CAPTION_MIN_SECONDS   at most one caption request per this many seconds (live default 5: only new scenes need one), because the
                                free daily quota is shared with the answers the assistant gives
 
 A caption is a nice-to-have on a saved frame, never a reason to lose it: when Gemini is skipped (too soon),
@@ -98,6 +98,12 @@ class GeminiVisionService:
     # Empty result when skipped.
     def _skipped(self) -> VisionResult:
         return VisionResult(objects=[], caption="", model="none", uncertain=True)
+
+    # True when a caption request would be allowed now (does not use the slot). Used by live_service.py, so a
+    # new scene is saved only when it can get its own caption.
+    def ready(self) -> bool:
+        with self._lock:
+            return self._last is None or self._clock() - self._last >= self.min_seconds
 
     def _due(self) -> bool:
         """True (and the clock restarts) when enough time has passed since the last caption request."""

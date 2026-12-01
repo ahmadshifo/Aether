@@ -407,3 +407,51 @@ Record the date, owner, affected services, reason, and approved new contract ver
   (never over the user, an answer, a call or an SOS), stops on camera off, session end, the daily AI limit or
   after 10 minutes; `teamApi.narrate` / `narrationStopped`; wired in `screens/Account.tsx`. JS only: no new
   native module, so an app reload is enough (no new APK).
+
+## 2026-12-01 - Faster spoken answers (Member 2; needs Hassan's approval)
+
+- Measured one answer: about 1.1 s waiting for the user to stop, about 6 s speech-to-text, about 2.5 s
+  frames + Gemini, about 3.4 s text-to-speech. The voice steps, not the AI, were most of the wait.
+- **Mobile (needs Hassan's approval):** the phone sends the app's language (`stt?lang=en|ar|fr`) instead of
+  `lang=auto`, so Whisper runs once instead of twice; a question in another language than the one picked in
+  the app is no longer auto-detected. The end-of-question quiet time is 0.9 s instead of 1.1 s
+  (`src/voice/pcm.ts`). Tests updated.
+- **Voice service (needs Hassan's approval):** `beam_size` 1 (env `STT_BEAM_SIZE`) and 5 synthesis steps
+  instead of 8 (env `TTS_STEPS`). Shared `docker-compose.yml`: the speech-to-text container uses 8 CPU threads
+  (`STT_THREADS`, 12 was slower), the voice keeps 4 (8 was slower).
+- Result on this laptop: speech-to-text about 6 s -> about 2 s, first spoken sentence about 1.4 s -> about 0.9 s.
+  No API contract change (`lang=auto` still works on the server).
+
+## 2026-12-02 - Answer delays, narration, and frames every 2 s grouped by scene (Member 2)
+
+- Measured causes of ~25 s answers: the phone waited up to 6 s for GPS before every question (no area was ever
+  saved indoors), and `/ask` waited for multimedia `/frames/keep` (reading, caption and vector of each evidence
+  frame) before replying.
+  - **Backend:** `/ask` now replies first and keeps the evidence frames in the background. A `[ask]` line per
+    answer shows the frame wait and AI time. No API change.
+  - **Mobile (needs Hassan's approval):** a question waits at most 1 s for the optional area (`QUESTION_LOCATION_MS`).
+- **Narration:** "the narration on" was heard as "the variation on". **Voice service (needs Hassan's approval):**
+  beam 5 + hint words "Aether, narration" (`STT_HOTWORDS`). **Mobile:** "turn the narration on/off" phrasings and
+  "variation" -> "narration" repair; the phone checks every 1 s. **Backend:** an unchanged view is dropped without
+  an AI call; a changed view is looked at, at most every 2 s.
+- **Multimedia (needs ahmadshifo's approval):** a frame is offered every 2 s (`LIVE_SAVE_EVERY_SECONDS=2`).
+  A frame about the same as the current scene (same duplicate test as the selector) is saved with that scene's
+  text, objects, caption and vector (no AI call), so similar frames are stored together and none is left without
+  a description. A new scene is saved only when a caption can be made (`GeminiVisionService.ready()`, one caption
+  per `GEMINI_CAPTION_MIN_SECONDS=5`); otherwise it is tried again a second later. `MultimediaPipeline.last_saved`
+  keeps the last saved fields in RAM only. No schema or API change.
+  Update the same night: the duplicate filter's thresholds split a hand-held scene into many captions, so
+  "same scene" is now a 16x12 grey thumbnail difference <= 30 (`SCENE_DIFFERENCE`; measured: same view 5-22,
+  new view 42-98). Answer frames kept through `/frames/keep` reuse the session's current scene description.
+- **Dashboard:** Visual memory shows one card per scene (frames next to each other with the same description,
+  at most 30 s apart) with a strip of its frames.
+- Quota note: more frequent captions and narration use more of the Gemini free quota (about 15 requests a minute).
+
+## 2026-12-02 - Few frames per scene, quick on change; narration uses the same level (Member 2)
+
+- Mhmd: "as few images between" key frames and "the difference between them also small" (memory + narration).
+- **Multimedia (needs ahmadshifo's approval):** the camera is checked every second (`LIVE_SAVE_EVERY_SECONDS=1`).
+  A changed view is saved as soon as it can be described; while the view stays the same only one reminder frame
+  is saved every `SCENE_REPEAT_SECONDS` (10), with the scene's description (no AI call).
+- **Backend:** narration counts a view as changed at the same level (`SCENE_CHANGE` 30, was 9), compared with the
+  last view the AI looked at; it still checks every second.

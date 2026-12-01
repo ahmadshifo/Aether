@@ -155,6 +155,9 @@ class MultimediaPipeline:
         self.extractor_factory = frame_extractor
         self.clock = clock or (lambda: datetime.now(UTC))
         self.mocked = bool(mocked)
+        # What the last saved frame was stored with (text, objects, caption, vector). Kept in RAM only, so the live
+        # memory can give similar frames of the same scene the same description (live_service.py).
+        self.last_saved = None
 
     # A live frame from the phone. Called by live_service.CombinedLivePipeline.
     def process_live_frame(self, image, session_id, *, captured_at, source_frame_index, elapsed_ms, dry_run=False):
@@ -236,6 +239,8 @@ class MultimediaPipeline:
                 outcome.frame_id = str(as_uuid(identifier, "frame_id"))
                 outcome.stages[stage] = "success"
                 outcome.status = "saved"
+                self.last_saved = {"ocr_text": ocr.text, "objects": list(vision.objects), "caption": caption,
+                                   "embedding": vector, "embedding_model": model}
         except Exception as error:
             outcome.status = "failed"
             outcome.error_stage, outcome.error_type = stage, type(error).__name__

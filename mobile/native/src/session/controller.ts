@@ -100,8 +100,11 @@ const initial: SessionState = { active: false, phase: 'idle', camera: false, tra
 // ---------- the session controller ----------
 
 // Live narration: how often the phone asks the server (it only calls the AI when the view changed), and when it stops.
-export const NARRATION_EVERY_MS = 3000;
+// Every second: an unchanged view costs nothing (the server drops it without calling the AI).
+export const NARRATION_EVERY_MS = 1000;
 export const NARRATION_MAX_MS = 10 * 60 * 1000;
+// How long a question waits for the optional area name saved in History.
+export const QUESTION_LOCATION_MS = 1000;
 
 // Runs one assistant session: camera, listening, questions, answers, commands, SOS. Used by Account.tsx and AssistantScreen.tsx.
 export class SessionController {
@@ -568,8 +571,9 @@ export class SessionController {
     // The server uses it only for questions about the current view. Without one it is asked exactly as before.
     const depthFrame = this.capture?.depthSnapshot?.().catch(() => null);
     const frame = intent ? undefined : this.capture?.snapshot?.().catch(() => undefined);
-    // Preserve the view at question time. Optional reverse geocoding must leave time to upload it.
-    const place = this.ports.location?.(request.signal, intent === 'target' ? 1500 : undefined).catch(() => undefined);
+    // The area saved with the question is optional: wait at most 1 s for it (indoors GPS often never
+    // answers, and waiting the old 6 s delayed every answer). Without it the question is asked as usual.
+    const place = this.ports.location?.(request.signal, QUESTION_LOCATION_MS).catch(() => undefined);
     await this.silenceInput();
     const snapshot = await frame;
     if (!valid()) { if (snapshot) this.ports.discardSnapshot?.(snapshot); return; }

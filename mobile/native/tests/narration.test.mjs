@@ -117,3 +117,11 @@ test('ending the session ends narration', async t => {
   await h.advance(NARRATION_EVERY_MS * 2);
   assert.equal(h.asked.length, 0);
 });
+
+test('"turn the narration on/off" and the misheard "the variation on" are narration commands (2026-12-02)', () => {
+  for (const text of ['Turn the narration on.', 'turn on the narration', 'the variation on', 'Switch narration on'])
+    assert.equal(detectCommand(text), 'narrateOn', text);
+  for (const text of ['Turn the narration off.', 'the narration off', 'switch narration off'])
+    assert.equal(detectCommand(text), 'narrateOff', text);
+  assert.equal(detectCommand('what is the duration of this video'), null);  // a real question stays a question
+});

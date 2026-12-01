@@ -107,7 +107,7 @@ def analysis_services():
         from processing.embedding_service import EmbeddingService
         from processing.gemini_vision import GeminiVisionService
         vision = GeminiVisionService(setting("GEMINI_API_KEY", ""), setting("GEMINI_MODEL", "") or None,
-                                     float(setting("GEMINI_CAPTION_MIN_SECONDS", "60")))
+                                     float(setting("GEMINI_CAPTION_MIN_SECONDS", "5")))
         embedding = EmbeddingService()
         embedding.best_effort = True  # live memory keeps frames even when a search vector fails
     real = ocr is not None or vision is not None
@@ -125,6 +125,33 @@ def redact_before_reading(inner, image):
     return redact_cards(image)[0] if isinstance(inner.repository, RedactingRepository) else image
 
 
+# ---------- scenes ----------
+
+# Mean grey difference (0-255) of a 16x12 thumbnail below which two pictures are the same scene. Measured on real
+# hand-held phone frames (2026-12-02): the same desk with a hand moving was 5-22 apart, a different view 42-98.
+# The duplicate filter's thresholds (hash 6, pixels 12) are much stricter and split one scene into many.
+SCENE_DIFFERENCE = 30.0
+# While the view stays the same, one reminder frame of the scene is saved at most this often (few frames per
+# scene); a changed view is saved as soon as it is seen (the camera is checked every LIVE_SAVE_EVERY_SECONDS).
+SCENE_REPEAT_SECONDS = 10.0
+_current_scenes: dict[str, dict] = {}   # session_id -> the scene its live pipeline is saving (for keep_frames)
+_scenes_lock = threading.Lock()
+
+
+# A small grey copy used to compare scenes. Used by CombinedLivePipeline and keep_frames.
+def scene_thumbnail(image):
+    import cv2
+    import numpy as np
+    grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    return cv2.resize(grey, (16, 12), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+
+# True when the picture is about the same as the scene ({"thumb", "fields"}).
+def same_scene(scene, image) -> bool:
+    import numpy as np
+    return scene is not None and float(np.mean(np.abs(scene_thumbnail(image) - scene["thumb"]))) <= SCENE_DIFFERENCE
+
+
 # Made by make_runner for each phone session.
 class CombinedLivePipeline:
     """What LiveMultimediaRunner calls for every sampled frame."""
@@ -139,8 +166,14 @@ class CombinedLivePipeline:
         self.mocked = inner.mocked
         self._last_save = None
         self.faces_blurred = 0
+        # The current scene: its picture and what it was saved with (text, objects, caption, vector).
+        self._scene = None
 
-    # Each sampled frame: blur faces, keep in RAM, save one every 15 s.
+    # Each sampled frame: blur faces, keep in RAM, and every save_every seconds (1 s) look at one:
+    # - about the same as the current scene: skipped, except one reminder frame every SCENE_REPEAT_SECONDS, saved
+    #   with the scene's description (no AI call); so a scene has few frames and none without a description;
+    # - a new scene: saved through the full pipeline (text, caption, objects, vector) as soon as a caption can be
+    #   made; otherwise it is tried again on the next frame (1 s later).
     def process_live_frame(self, image, session_id, *, captured_at, source_frame_index, elapsed_ms, dry_run=False):
         if self.blurrer is not None:
             try:
@@ -159,11 +192,45 @@ class CombinedLivePipeline:
             return FrameOutcome(source_frame_index, None, selection_reason="kept_in_memory")
         # Cards are blurred before the saved copy is read (OCR) or stored, so a card number is never sent or kept.
         image = redact_before_reading(self.inner, image)
+        if self._scene is not None and not dry_run and self._same_scene(image):
+            if (now - self._scene["saved_at"]).total_seconds() < SCENE_REPEAT_SECONDS:
+                return FrameOutcome(source_frame_index, None, selection_reason="same_scene_skipped")
+            return self._save_in_scene(image, session_id, captured_at, source_frame_index, now)
+        if not getattr(self.inner.vision, "ready", lambda: True)():
+            return FrameOutcome(source_frame_index, None, selection_reason="waiting_for_caption")
+        self.inner.last_saved = None
         outcome = self.inner.process_live_frame(image, session_id, captured_at=captured_at,
                                                 source_frame_index=source_frame_index, elapsed_ms=elapsed_ms,
                                                 dry_run=dry_run)
         if outcome.frame_id:
             self._last_save = now
+            if self.inner.last_saved is not None:
+                self._scene = {"thumb": scene_thumbnail(image), "fields": self.inner.last_saved, "saved_at": now}
+                with _scenes_lock:
+                    _current_scenes[str(session_id)] = self._scene
+        return outcome
+
+    # True when the picture is about the same as the current scene (and sharp enough to keep).
+    def _same_scene(self, image) -> bool:
+        from processing.quality_filter import evaluate_quality
+        try:
+            if evaluate_quality(image, self.selector.sharpness_threshold).is_blurry:
+                return False  # a blurry frame is not saved at all (the full pipeline rejects it)
+            return same_scene(self._scene, image)
+        except Exception:
+            return False
+
+    # Saves a frame of the current scene with the scene's description. Used by process_live_frame.
+    def _save_in_scene(self, image, session_id, captured_at, source_frame_index, now):
+        outcome = FrameOutcome(source_frame_index, None, accepted=True, selection_reason="same_scene")
+        try:
+            identifier = self.inner.repository.save_frame(session_id, captured_at, image,
+                                                          source_frame_index=source_frame_index, **self._scene["fields"])
+        except Exception as error:
+            outcome.status, outcome.error_stage, outcome.error_type = "failed", "storage", type(error).__name__
+            return outcome
+        outcome.frame_id, outcome.status = str(identifier), "saved"
+        self._last_save = self._scene["saved_at"] = now
         return outcome
 
 
@@ -175,7 +242,11 @@ def keep_frames(inner: MultimediaPipeline, frames) -> list[str]:
     saved = []
     for item in frames:
         image = redact_before_reading(inner, item.frame)
-        analysis = _analyze_kept_frame(inner, image)
+        # A frame of the scene the live memory is saving gets that scene's description (no AI call), so an
+        # answer's frame is never stored as "not described" next to described frames of the same view.
+        with _scenes_lock:
+            scene = _current_scenes.get(str(item.session_id))
+        analysis = dict(scene["fields"]) if same_scene(scene, image) else _analyze_kept_frame(inner, image)
         try:
             inner.repository.save_frame(item.session_id, item.captured_at, image, **analysis,
                                         frame_id=item.frame_id, source_frame_index=item.frame_index)
@@ -319,7 +390,7 @@ def build_live(repository, memory):
     cards = switch("MULTIMEDIA_CARD_BLUR")
     if cards:
         repository = RedactingRepository(repository)
-    save_every = float(setting("LIVE_SAVE_EVERY_SECONDS", "15"))
+    save_every = float(setting("LIVE_SAVE_EVERY_SECONDS", "1"))
     # A phone session runs until Stop; the Task 14 test limits are for the manual runner only.
     live_settings = replace(LiveSettings.from_env(), duration_seconds=86400, max_accepted_frames=10000)
     stream_settings = StreamSettings.from_env()

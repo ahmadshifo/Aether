@@ -210,6 +210,7 @@ def answer(question: str, language: str, session_id: str, memory: MemoryClient |
         text, uncertain = metric_depth.answer(question, language, depth, asked_at or datetime.now(UTC))
         # The private measurement image is transient; linking a different saved frame would mislabel the evidence.
         return Answer(text, uncertain, [], "depth")
+    started = time.monotonic()
     try:
         mode, frames = find_evidence(memory, session_id, question, asked_at or datetime.now(UTC),
                                      AFTER_SECONDS if wait is None else wait,
@@ -224,6 +225,10 @@ def answer(question: str, language: str, session_id: str, memory: MemoryClient |
     # Any question about the current view with a fresh depth snapshot: the answer also says how far the centre object is.
     measured = metric_depth.measured_picture(question, language, depth, asked_at or datetime.now(UTC)) \
         if mode == "latest" else None
+    found = time.monotonic()
     text, uncertain = describe(question, language, frames, memory, measured=measured) if measured else \
         describe(question, language, frames, memory)
+    # One line per answer in the backend window, to see where the time goes (no question text: privacy).
+    print(f"[ask] {mode}: {len(frames)} frames in {found - started:.1f} s (incl. {AFTER_SECONDS:g} s wait), "
+          f"AI {time.monotonic() - found:.1f} s, distance {'yes' if measured else 'no'}", flush=True)
     return Answer(text, uncertain, [frame["frame_id"] for frame in frames], mode)

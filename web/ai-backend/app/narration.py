@@ -6,9 +6,9 @@ scene has changed asks Gemini for ONE short new thing worth saying while walking
 down ahead"), then signs and text ("A sign on the right says EXIT"), then landmarks ("An open door on your
 left"). Gemini is told what was already said, and repeats are dropped here too, so a still scene stays quiet.
 
-Quota: the daily free Gemini quota is shared with answers. A call happens at most every MIN_SECONDS_BETWEEN
-per account, only when the picture changed (or every SAME_SCENE_SECONDS for a still scene), and never right
-after an obstacle warning. The phone stops narration after 10 minutes or on "stop narration".
+The phone checks every second. Each check compares the newest picture with the last one looked at (a tiny
+thumbnail, no AI): about the same view is dropped. Only a changed view is sent to Gemini, at most every
+MIN_SECONDS_BETWEEN per session and never right after an obstacle warning (the daily quota is shared with answers). The phone stops narration after 10 minutes or on "stop narration".
 Never says a way is safe; never says who a person is.
 """
 
@@ -38,10 +38,12 @@ from app.vision_provider import VisionUnavailable
 log = logging.getLogger("ai.narration")
 router = APIRouter(prefix="/api/v1", tags=["narration"])
 
-MIN_SECONDS_BETWEEN = 5.0   # at most one AI look per session every 5 s
-SAME_SCENE_SECONDS = 30.0   # a still scene is looked at again at most every 30 s
-FRESH_SECONDS = 4.0         # only a frame from the last 4 s counts as "now"
-SCENE_CHANGE = 9.0          # mean brightness change (0-255) of a 16x16 thumbnail that counts as a new scene
+MIN_SECONDS_BETWEEN = 2.0   # at most one AI look per session every 2 s (the phone checks every second)
+FRESH_SECONDS = 3.0         # only a frame from the last 3 s counts as "now"
+# Mean brightness change (0-255) of a 16x16 thumbnail that counts as a new view, compared with the last view the
+# AI looked at: the same level the memory uses for "same scene" (real hand-held frames: same view 5-22, new view
+# 42-98). Small hand movements are dropped; a real change, or a slow drift that adds up, gets one AI look.
+SCENE_CHANGE = 30.0
 REMEMBERED = 6              # how many said lines are remembered per session (to avoid repeats)
 
 LANGUAGE_NAMES = {"en": "English", "ar": "Arabic (simple Modern Standard Arabic)", "fr": "French"}
@@ -66,7 +68,7 @@ SCHEMA = {
 UNSAFE_WORDS = ("safe", "path is clear", "way is clear", "all clear", "sûr", "sans danger", "dégagé", "آمن")
 
 _lock = threading.Lock()
-_sessions: dict[str, dict] = {}   # session_id -> {"last", "look": monotonic, "thumb": array, "said": deque}
+_sessions: dict[str, dict] = {}   # session_id -> {"look": monotonic, "thumb": array, "said": deque}
 
 
 # ---------- helpers ----------
@@ -153,11 +155,8 @@ def run(session_id: str, user_id: str, language: str, memory, clock=time.monoton
         return {"say": None, "reason": "no_ai"}
     now = clock()
     with _lock:
-        state = _sessions.setdefault(session_id, {"last": -1e9, "look": -1e9, "thumb": None, "said": deque(maxlen=REMEMBERED)})
-        # Never right after another look, or right after a spoken obstacle warning (same daily quota).
-        if now - state["last"] < MIN_SECONDS_BETWEEN or now - obstacle._last_call.get(user_id, -1e9) < MIN_SECONDS_BETWEEN:
-            return {"say": None, "reason": "too_soon"}
-        state["last"] = now
+        state = _sessions.setdefault(session_id, {"look": -1e9, "thumb": None, "said": deque(maxlen=REMEMBERED)})
+    # 1. The newest picture, compared with the last one looked at: costs no AI call.
     try:
         frame = newest_frame(memory, session_id, datetime.now(UTC))
         jpeg = memory.image(frame["frame_id"]) if frame else None
@@ -171,8 +170,13 @@ def run(session_id: str, user_id: str, language: str, memory, clock=time.monoton
     except Exception:
         return {"say": None, "reason": "no_frame"}
     with _lock:
-        if not scene_changed(state["thumb"], thumb) and now - state["look"] < SAME_SCENE_SECONDS:
+        # 2. About the same view as last time: dropped (nothing new to say).
+        if not scene_changed(state["thumb"], thumb):
             return {"say": None, "reason": "same_scene"}
+        # 3. A new view, but the AI looked less than 2 s ago, or an obstacle warning just used it (same daily
+        # quota): wait. The view is not marked as seen, so the next check (1 s later) can still look at it.
+        if now - state["look"] < MIN_SECONDS_BETWEEN or now - obstacle._last_call.get(user_id, -1e9) < MIN_SECONDS_BETWEEN:
+            return {"say": None, "reason": "too_soon"}
         state["thumb"], state["look"] = thumb, now
         said = list(state["said"])
     try:

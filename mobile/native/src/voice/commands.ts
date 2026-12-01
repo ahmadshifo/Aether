@@ -42,10 +42,10 @@ const PATTERNS: [Command, RegExp][] = [
   ['where', /^(وين أنا|وين انا|أين أنا|اين انا|وين صرت|وين صرنا|وين نحنا|أين نحن|شو موقعي|ما هو موقعي|ما موقعي|وين موقعي|بأي شارع أنا|بأي شارع انا|في أي شارع أنا|شو هالشارع|شو اسم هالشارع)( هلق| هلأ| الآن)?$/],
   ['where', /^(où suis-je|ou suis-je|où je suis|ou je suis|je suis où|je suis ou|où est-ce que je suis|où sommes-nous|on est où|quelle est ma position|quelle est mon adresse|dans quelle rue (suis-je|je suis)|c'est quelle rue)( maintenant)?( s'il te plaît| s'il vous plaît)?$/],
   // Live narration: short unprompted notes about what is new ahead, until "stop narration" (controller.ts).
-  ['narrateOn', /^(please )?(start |turn on |begin )?(narration|narrating|live narration|guide mode)( on)?( please)?$|^(please )?(narrate|guide me|keep telling me what'?s (around|ahead|in front)( of me)?|tell me what'?s around( me)?( as i walk)?)( please)?$/],
+  ['narrateOn', /^(please )?(start |turn on |begin |switch on )?(the )?(narration|narrating|live narration|guide mode)( on)?( please)?$|^(please )?(turn|switch|put) (the )?(narration|live narration|guide mode) on( please)?$|^(please )?(narrate|guide me|keep telling me what'?s (around|ahead|in front)( of me)?|tell me what'?s around( me)?( as i walk)?)( please)?$/],
   ['narrateOn', /^(ابدأ|ابدا|شغل|شغّل)? ?(الوصف المباشر|الوصف|السرد|التوجيه)$|^(احكيلي|خبرني|قلي) (شو في حولي|شو في قدامي وأنا ماشي|كل شي حولي)$|^(دلني|دلّني|وجهني|وجّهني)$/],
   ['narrateOn', /^(commence|démarre|demarre|lance|active) (la )?(narration|description en direct)$|^(guide-moi|guide moi|décris en continu|decris en continu|dis-moi ce qu'il y a autour( de moi)?)( s'il te plaît)?$/],
-  ['narrateOff', /^(please )?(stop|end|turn off|pause|quit) (the )?(narration|narrating|guide mode|guiding)( please)?$|^(narration|guide mode) off$|^stop narrate$/],
+  ['narrateOff', /^(please )?(stop|end|turn off|pause|quit) (the )?(narration|narrating|guide mode|guiding)( please)?$|^(the )?(narration|guide mode) off$|^(turn|switch) (the )?(narration|guide mode) off$|^stop narrate$/],
   ['narrateOff', /^(وقف|أوقف|اوقف|طفي|اطفي|سكر) (الوصف المباشر|الوصف|السرد|التوجيه)$/],
   ['narrateOff', /^(arrête|arrete|stoppe|coupe|désactive|desactive) (la )?(narration|description en direct)$/],
   // Reading speed.
@@ -81,6 +81,8 @@ const NEAR_MISSES: Record<string, string> = {
   of: 'off', 'of.': 'off', aff: 'off', cameras: 'camera', "camera's": 'camera', camra: 'camera', kamera: 'camera',
   col: 'call', kol: 'call', cole: 'call', coll: 'call', cal: 'call', repet: 'repeat', agin: 'again',
   batery: 'battery', battry: 'battery', 'wi-fi': 'wifi', wify: 'wifi',
+  // "narration" is a rare word: speech-to-text heard "the variation on" for "the narration on" (2026-12-01).
+  variation: 'narration', narations: 'narration', narrations: 'narration', duration: 'narration',
 };
 const COMMAND_WORDS = ['camera', 'cancel', 'repeat', 'again', 'help', 'emergency', 'call'];
 
