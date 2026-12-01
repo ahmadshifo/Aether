@@ -14,31 +14,38 @@ from database.validation import as_uuid
 ENV_FILE = Path(__file__).resolve().parents[1] / "api" / ".env"
 
 
+# Settings from the environment and api/.env.
 def values_from_env():
     return {**dotenv_values(ENV_FILE, interpolate=False), **os.environ}
 
 
+# Checks a positive number.
 def positive(value, name, minimum=.01, maximum=86400):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not minimum <= value <= maximum:
         raise ValueError(f"Invalid {name}; expected a finite number within configured bounds.")
 
 
+# Checks an integer.
 def integer(value, name, minimum, maximum):
     if type(value) is not int or not minimum <= value <= maximum:
         raise ValueError(f"Invalid {name}; expected an integer within configured bounds.")
 
 
+# ---------- stream settings ----------
+
+# How to read RTSP: address, timeouts, reconnects. Used by live_stream.py.
 @dataclass(frozen=True)
 class StreamSettings:
     # Reuse the team's existing variable instead of adding a competing host/template.
     url_template: str = field(default="rtsp://localhost:8554/live/SESSION_ID", repr=False)
     transport: str = "tcp"
-    open_timeout_seconds: float = 5
+    open_timeout_seconds: float = 20  # starting the capture process + RTSP open took 3.9-5 s on Windows
     read_timeout_seconds: float = 10
     reconnect_initial_seconds: float = 1
     reconnect_max_seconds: float = 15
     max_reconnect_attempts: int = 8
 
+    # Checks the values.
     def __post_init__(self):
         if self.transport != "tcp":
             raise ValueError("This live reader requires RTSP over TCP.")
@@ -49,6 +56,7 @@ class StreamSettings:
         integer(self.max_reconnect_attempts, "max_reconnect_attempts", 0, 1000)
         self.build_url("550e8400-e29b-41d4-a716-446655440000", validate_template=True)
 
+    # rtsp://host:port/live/<session_id>.
     def build_url(self, session_id, *, host=None, port=None, validate_template=False):
         sid = as_uuid(session_id, "session_id")
         try:
@@ -80,18 +88,22 @@ class StreamSettings:
         except Exception:
             raise ValueError("Invalid trusted RTSP configuration or session path; values suppressed.") from None
 
+    # Reads them from the environment.
     @classmethod
     def from_env(cls):
         env = values_from_env()
         try:
             return cls(env.get("RTSP_STREAM_URL", cls.__dataclass_fields__["url_template"].default),
-                env.get("MEDIA_RTSP_TRANSPORT", "tcp"), float(env.get("LIVE_OPEN_TIMEOUT_SECONDS", "5")),
+                env.get("MEDIA_RTSP_TRANSPORT", "tcp"), float(env.get("LIVE_OPEN_TIMEOUT_SECONDS", "20")),
                 float(env.get("LIVE_READ_TIMEOUT_SECONDS", "10")), float(env.get("LIVE_RECONNECT_INITIAL_SECONDS", "1")),
                 float(env.get("LIVE_RECONNECT_MAX_SECONDS", "15")), int(env.get("LIVE_MAX_RECONNECT_ATTEMPTS", "8")))
         except Exception:
             raise ValueError("Invalid live stream configuration; values suppressed.") from None
 
 
+# ---------- runner settings ----------
+
+# Sampling and queue settings. Used by live_runner.py.
 @dataclass(frozen=True)
 class LiveSettings:
     sample_interval_seconds: float = 1
@@ -101,6 +113,7 @@ class LiveSettings:
     max_candidate_age_seconds: float = 5
     max_consecutive_failures: int = 3
 
+    # Checks the values.
     def __post_init__(self):
         positive(self.sample_interval_seconds, "sample_interval_seconds", 1, 3600)
         integer(self.queue_size, "queue_size", 1, 10)
@@ -109,6 +122,7 @@ class LiveSettings:
         positive(self.max_candidate_age_seconds, "max_candidate_age_seconds", .01, 10)
         integer(self.max_consecutive_failures, "max_consecutive_failures", 1, 100)
 
+    # Reads them from the environment.
     @classmethod
     def from_env(cls):
         env = values_from_env()

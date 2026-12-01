@@ -9,6 +9,7 @@ import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
 
+// The latest centre and nearest distances.
 final class DepthMeasurements {
     static Map<String, Object> measure(Frame frame, Image depth, Image confidence, long timestampMs) {
         Camera camera = frame.getCamera();

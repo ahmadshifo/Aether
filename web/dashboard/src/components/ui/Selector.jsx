@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../ui.jsx';
 
+// A custom dropdown. Used on System status (answer source).
 export default function Selector({ label, labelledBy, options, value, onChange }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -14,30 +15,40 @@ export default function Selector({ label, labelledBy, options, value, onChange }
   useEffect(() => {
     if (!open) return undefined;
     listRef.current?.focus();
+
+    // Closes when you click outside.
     const onOutside = (event) => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
     document.addEventListener('pointerdown', onOutside);
     return () => document.removeEventListener('pointerdown', onOutside);
   }, [open]);
 
+  // Opens the list.
   const openList = () => {
     setActive(Math.max(0, options.findIndex((option) => option.value === value)));
     setOpen(true);
   };
+
+  // Closes the list.
   const close = () => {
     setOpen(false);
     buttonRef.current?.focus();
   };
+
+  // Picks an option.
   const choose = (index) => {
     onChange(options[index].value);
     close();
   };
 
+  // Keys on the closed button.
   const onButtonKey = (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       openList();
     }
   };
+
+  // Keys inside the open list.
   const onListKey = (event) => {
     const last = options.length - 1;
     const moves = {

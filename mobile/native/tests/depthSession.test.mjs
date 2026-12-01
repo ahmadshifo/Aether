@@ -60,7 +60,8 @@ async function session(t, language = 'en', overrides = {}) {
   assert.equal(controller.getSnapshot().phase, 'listening');
   spoken.length = 0; // The opening greeting has completed.
   return {
-    controller, camera, spoken, history, requests, picture, photos: () => photos,
+    controller, camera, spoken, history, requests, picture, recognizers, photos: () => photos,
+    beginSpeech() { recognizers.at(-1).speechStart?.(); },
     read(value) { reading = value; },
     partial(text) { recognizers.at(-1).result(text, false); },
     async say(text, final = true) { recognizers.at(-1).result(text, final); await settle(); },
@@ -72,6 +73,75 @@ async function session(t, language = 'en', overrides = {}) {
     },
   };
 }
+
+test('local PCM activity protects a question before any transcript is available', async t => {
+  const h = await session(t);
+  h.beginSpeech();
+  // A late native capture-start acknowledgement must not erase speech activity.
+  h.recognizers.at(-1).start();
+  assert.equal(h.controller.getSnapshot().phase, 'hearing');
+  await h.range(1.5); await h.range(1.4);
+  assert.deepEqual(h.spoken, []);
+  assert.deepEqual(h.requests, []);
+  await h.say('Read the sign');
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.history.length, 1);
+});
+
+test('a nearby warning does not open concurrent dictation and listening resumes after playback', async t => {
+  let calls = 0, finish;
+  const h = await session(t, 'en', { speak: async (_, __, start) => {
+    start();
+    if (++calls === 1) return 'done';
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  const before = h.recognizers.length;
+  await h.range(1.5); await h.range(1.4);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  await h.advance(5000);
+  assert.equal(h.recognizers.length, before);
+  finish('done'); await settle();
+  await h.advance(450);
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+  assert.equal(h.recognizers.length, before + 1);
+  // An event from the retired pre-warning capture cannot claim the new input.
+  h.recognizers[before - 1].speechStart();
+  assert.equal(h.controller.getSnapshot().phase, 'listening');
+});
+
+for (const failure of ['error', 'reject']) {
+  test(`a ${failure} from nearby-warning speech cannot leave recognition paused`, async t => {
+    let calls = 0;
+    const h = await session(t, 'en', { speak: async (_, __, start) => {
+      start();
+      if (++calls === 1 || calls > 2) return 'done';
+      if (failure === 'reject') throw Error('audio failed');
+      return 'error';
+    } });
+    await h.range(1.5); await h.range(1.4);
+    await h.advance(450);
+    assert.equal(h.controller.getSnapshot().phase, 'listening');
+    await h.say('Read the sign');
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.history.length, 1);
+  });
+}
+
+test('manually pausing during a nearby warning prevents its late completion from restarting input', async t => {
+  let calls = 0, finish;
+  const h = await session(t, 'en', { speak: async (_, __, start) => {
+    start();
+    if (++calls === 1) return 'done';
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  await h.range(1.5); await h.range(1.4);
+  const before = h.recognizers.length;
+  h.controller.pause();
+  finish('error'); await settle();
+  await h.advance(1000);
+  assert.equal(h.controller.getSnapshot().phase, 'paused');
+  assert.equal(h.recognizers.length, before);
+});
 
 for (const [lang, question] of [
   ['en', 'How far is it?'],
@@ -134,15 +204,17 @@ test('Stop during named-object capture drops the late image, speech and History'
   assert.deepEqual(h.spoken, []);
 });
 
-test('normal vision questions keep their existing API and History path without opening a depth photo', async t => {
-  const h = await session(t);
-  await h.say('Read the sign');
-  assert.equal(h.photos(), 0);
-  assert.equal(h.requests.length, 1);
-  assert.equal(h.requests[0].question, 'Read the sign');
-  assert.equal(h.requests[0].depth, undefined);
-  assert.equal(h.history[0].provenance, 'server');
-});
+for (const question of ['Where are my keys?', 'Is there a chair?', 'What colour is the door?', 'وين المفاتيح؟']) {
+  test(`every camera question sends the depth snapshot so the answer can say how far things are: ${question}`, async t => {
+    const h = await session(t);
+    await h.say(question);
+    assert.equal(h.photos(), 1);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0].question, question);
+    assert.deepEqual(h.requests[0].depth, h.picture());
+    assert.equal(h.history[0].provenance, 'server');
+  });
+}
 
 test('a named object without a reliable snapshot asks for a new view without guessing or uploading', async t => {
   const h = await session(t);
@@ -215,13 +287,12 @@ test('crossing the threshold a second time during cooldown does not interrupt ag
   assert.equal(h.spoken.length, 1);
 });
 
-for (const action of ['pause', 'camera off', 'stop', 'SOS']) {
+for (const action of ['pause', 'stop', 'SOS']) {
   test(`proximity does not speak during ${action} or add warning History`, async t => {
     const h = await session(t);
     await h.range(1.3);
     if (action === 'pause') h.controller.pause();
     if (action === 'stop') h.controller.stop();
-    if (action === 'camera off') await h.say('Camera off');
     if (action === 'SOS') {
       await h.say('I need help');
       assert.equal(h.controller.getSnapshot().sos, 'countdown');

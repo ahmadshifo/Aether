@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel
 
 
+# Loads MySQL settings from multimedia/api/.env and this backend's .env. Runs once when this file is imported.
 def _load_env_file() -> None:
     # Process settings override the backend file; shared database settings fall
     # back to the same private file used by multimedia. Parse quoted passwords.
@@ -62,6 +63,9 @@ _failures: dict[str, list[float]] = {}
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
+# ---------- request and response shapes ----------
+
+# An error with an HTTP status; main.py turns it into the {error:{code,message}} reply.
 class ApiError(Exception):
     """Raised by route handlers; main.py renders it as the agreed {"error": {"code", "message"}} body."""
 
@@ -69,21 +73,25 @@ class ApiError(Exception):
         self.status_code, self.code, self.message = status_code, code, message
 
 
+# Body of POST /signup (dashboard Sign up page and the phone's sign-up screen).
 class SignupRequest(BaseModel):
     name: str
     email: str
     password: str
 
 
+# Body of POST /login.
 class LoginRequest(BaseModel):
     email: str
     password: str
 
 
+# Body of PATCH /me (Profile page: change your name).
 class ProfileUpdate(BaseModel):
     name: str
 
 
+# The account as sent back to the dashboard and the phone.
 class User(BaseModel):
     user_id: str
     email: str
@@ -91,12 +99,14 @@ class User(BaseModel):
     created_at: str
 
 
+# Reply of signup, login and /me: {user: ...}.
 class UserResponse(BaseModel):
     user: User
 
 
 # ---------- storage ----------
 
+# Opens a MySQL connection (shared database). Used by every module that reads or writes tables.
 def _connect() -> pymysql.connections.Connection:
     try:
         return pymysql.connect(
@@ -112,6 +122,7 @@ def _connect() -> pymysql.connections.Connection:
 
 
 
+# Checks at startup that the users, login_sessions and sessions tables exist. Called by main.py.
 def init_db() -> None:
     try:
         with closing(_connect()) as conn, conn.cursor() as cur:
@@ -126,27 +137,32 @@ def init_db() -> None:
         ) from None
 
 
+# Current UTC time without timezone, to match MySQL DATETIME. Used across the backend.
 def _now() -> datetime:
     # Raw PyMySQL values are naive UTC; the schema preserves DATETIME(6).
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+# A database time as ISO text ending in Z, for JSON replies. Used across the backend.
 def _iso(moment: datetime) -> str:
     return moment.isoformat(timespec="seconds") + "Z"
 
 
+# A users table row as a User object.
 def _user(row: dict) -> User:
     return User(user_id=row["user_id"], email=row["email"], name=row["name"], created_at=_iso(row["created_at"]))
 
 
 # ---------- passwords ----------
 
+# Hashes a new password with scrypt. Used by signup.
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=32)
     return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${digest.hex()}"
 
 
+# Checks a typed password against the stored hash. Used by login.
 def verify_password(password: str, stored: str) -> bool:
     try:
         _, n, r, p, salt, digest = stored.split("$")
@@ -162,10 +178,12 @@ _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 # ---------- tokens and sessions ----------
 
+# SHA-256 of a refresh token; only this hash is stored in login_sessions.
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+# Sets a private (httpOnly) cookie on the reply.
 def _set_cookie(response: Response, name: str, value: str, max_age: timedelta) -> None:
     response.set_cookie(
         name, value, max_age=int(max_age.total_seconds()),
@@ -173,6 +191,7 @@ def _set_cookie(response: Response, name: str, value: str, max_age: timedelta) -
     )
 
 
+# Gives the browser/phone a new 15-minute JWT cookie.
 def _issue_access_token(response: Response, user_id: str) -> None:
     issued = datetime.now(timezone.utc)
     token = jwt.encode(
@@ -182,6 +201,7 @@ def _issue_access_token(response: Response, user_id: str) -> None:
     _set_cookie(response, ACCESS_COOKIE, token, ACCESS_TTL)
 
 
+# Creates a refresh session after signup or login and sets both cookies.
 def _start_session(cur: pymysql.cursors.Cursor, response: Response, user_id: str) -> None:
     token = secrets.token_urlsafe(32)
     now = _now()
@@ -195,6 +215,7 @@ def _start_session(cur: pymysql.cursors.Cursor, response: Response, user_id: str
     _issue_access_token(response, user_id)
 
 
+# Reads the user ID from a JWT cookie, or None if it is missing, expired or forged.
 def _user_id_from_access_token(token: str | None) -> str | None:
     if not token:
         return None
@@ -246,6 +267,7 @@ def current_user(user_id: str = Depends(signed_in_user_id)) -> User:
 
 # ---------- validation ----------
 
+# Lower-cases and checks an email. Used by signup.
 def _clean_email(email: str) -> str:
     email = email.strip().lower()
     if len(email) > 254 or not EMAIL_RE.match(email):
@@ -253,17 +275,20 @@ def _clean_email(email: str) -> str:
     return email
 
 
+# Rejects passwords that are too short or too long. Used by signup.
 def _check_password(password: str) -> None:
     if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
         raise ApiError(400, "weak_password", f"Password must be {PASSWORD_MIN} to {PASSWORD_MAX} characters.")
 
 
+# True after 5 wrong logins for this email in 15 minutes. Used by login.
 def _too_many_failures(email: str) -> bool:
     recent = [t for t in _failures.get(email, []) if time.monotonic() - t < FAILURE_WINDOW]
     _failures[email] = recent
     return len(recent) >= MAX_FAILURES
 
 
+# Trims and checks a display name. Used by signup and PATCH /me.
 def _clean_name(name: str) -> str:
     name = name.strip()
     if not 1 <= len(name) <= 80:
@@ -273,6 +298,7 @@ def _clean_name(name: str) -> str:
 
 # ---------- routes ----------
 
+# POST /api/v1/auth/signup: creates an account and signs it in.
 @router.post("/signup", status_code=status.HTTP_201_CREATED, response_model=UserResponse)
 def signup(body: SignupRequest, response: Response) -> UserResponse:
     name = _clean_name(body.name)
@@ -295,6 +321,7 @@ def signup(body: SignupRequest, response: Response) -> UserResponse:
     return UserResponse(user=user)
 
 
+# POST /api/v1/auth/login: checks email and password and signs in.
 @router.post("/login", response_model=UserResponse)
 def login(body: LoginRequest, response: Response) -> UserResponse:
     email = body.email.strip().lower()
@@ -313,6 +340,7 @@ def login(body: LoginRequest, response: Response) -> UserResponse:
     return UserResponse(user=_user(row))
 
 
+# POST /api/v1/auth/logout: deletes the refresh session and both cookies.
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(request: Request, response: Response) -> None:
     refresh = request.cookies.get(SESSION_COOKIE)
@@ -323,11 +351,13 @@ def logout(request: Request, response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
+# GET /api/v1/auth/me: the signed-in account (dashboard and phone check this on start).
 @router.get("/me", response_model=UserResponse)
 def me(user: User = Depends(current_user)) -> UserResponse:
     return UserResponse(user=user)
 
 
+# PATCH /api/v1/auth/me: changes the account's display name.
 @router.patch("/me", response_model=UserResponse)
 def update_me(body: ProfileUpdate, user: User = Depends(current_user)) -> UserResponse:
     name = _clean_name(body.name)

@@ -1,5 +1,6 @@
 // Member 2: Logo Trace Loader: the mark's outline draws itself in 800 ms, then fills and opens its eyes in 150 ms.
 // runKey: 0 = shown filled; each new value replays the trace once. loop = keep tracing (while connecting).
+// The logo drawing itself while something checks or loads.
 export default function LogoTraceLoader({ size = 28, runKey = 0, loop = false, strokeWidth = 1.8 }) {
   const mode = loop ? ' is-loop' : runKey ? ' is-running' : '';
   return (

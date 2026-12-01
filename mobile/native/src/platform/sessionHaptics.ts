@@ -1,5 +1,6 @@
 import { Vibration } from 'react-native';
 
+// Waits, unless cancelled.
 function wait(ms: number, signal?: AbortSignal) {
   return new Promise<void>(resolve => {
     const finish = () => { clearTimeout(timer); signal?.removeEventListener('abort', finish); resolve(); };
@@ -10,11 +11,14 @@ function wait(ms: number, signal?: AbortSignal) {
 }
 
 /** A short buzz: once when the phone starts listening, twice when an answer is ready. */
+
+// One or two short buzzes (answer ready, listening). Used by controller.ts.
 export function buzz(times: 1 | 2, enabled: boolean) {
   if (!enabled) return;
   try { Vibration.vibrate(times === 1 ? 70 : [0, 70, 130, 70]); } catch { /* Unsupported device. */ }
 }
 
+// The two start pulses before the camera opens. Used by Account.tsx.
 export async function sessionHaptics(enabled: boolean, signal?: AbortSignal) {
   if (!enabled || signal?.aborted) return;
   const cancel = () => { try { Vibration.cancel(); } catch { /* Unsupported device. */ } };

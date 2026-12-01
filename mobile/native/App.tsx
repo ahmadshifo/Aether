@@ -24,7 +24,13 @@ const THEME_KEY = 'aether-native-theme-v1';
 const LANGUAGE_KEY = 'aether-native-language-v1';
 const waiting: AuthState = { status: 'checking', session: null, error: '', notice: '' };
 const failed: AuthState = { status: 'service_unavailable', session: null, error: 'backend_unavailable', notice: '' };
+
+// Empty subscription for when there is no auth yet.
 const noSubscription = () => () => {};
+
+// ---------- the app ----------
+
+// The phone app: connection, sign-in, theme and language, then Account.
 export default function App() {
   const [languageReady, setLanguageReady] = useState(false);
   const languageQueue = useRef(Promise.resolve());
@@ -35,6 +41,8 @@ export default function App() {
   const current = useRef<AuthController | undefined>(undefined), connectEpoch = useRef(0), endpointRef = useRef(endpoints);
   const [fonts, fontError] = useFonts({ Inter: require('./assets/fonts/Inter-Regular.ttf'), InterSemi: require('./assets/fonts/Inter-SemiBold.ttf'), PirataOne: require('./assets/fonts/PirataOne-Regular.ttf'), JetBrainsMono: require('./assets/fonts/JetBrainsMono-Regular.ttf'), NotoSansArabic: require('./assets/fonts/NotoSansArabic-Regular.ttf') });
   const state = useSyncExternalStore(auth?.subscribe ?? noSubscription, auth?.getSnapshot ?? (() => boot));
+
+  // Connects to a laptop and checks sign-in.
   async function connect(value: Endpoints, fresh: boolean, persist = false) {
     const epoch = ++connectEpoch.current;
     current.current?.dispose(); current.current = undefined; setAuth(undefined); setBoot(waiting); setEndpoints(value); endpointRef.current = value;
@@ -70,9 +78,17 @@ export default function App() {
     return () => { alive = false; connectEpoch.current++; current.current?.dispose(); motion.remove(); appState.remove(); };
   }, []);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (publicPage !== 'auth' && state.status !== 'signed_in') { setPublicPage('auth'); return true; } return false; }); return () => sub.remove(); }, [publicPage, state.status]);
+
+  // Saves new laptop addresses.
   const save = (value: Endpoints) => { setPublicPage('auth'); void connect(value, true, true); };
+
+  // Try again button.
   const retry = () => { if (current.current) void current.current.check(); else void connect(endpointRef.current, false); };
+
+  // Saves the theme.
   const changeTheme = (mode: ThemeMode) => { setThemeMode(mode); void AsyncStorage.setItem(THEME_KEY, mode).catch(() => {}); };
+
+  // Saves the language.
   const changeLanguage = (value: Language) => { setLanguage(value); languageQueue.current = languageQueue.current.then(() => AsyncStorage.setItem(LANGUAGE_KEY, value)).catch(() => {}); };
   const ui = { language, colors: scheme === 'dark' ? dark : light, fonts, motion: !reduced, haptics: false };
   return <SafeAreaProvider><UIContext.Provider value={ui}><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />

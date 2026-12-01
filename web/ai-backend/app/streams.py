@@ -16,10 +16,12 @@ from app.auth import ApiError, _connect, _iso, _now, signed_in_user_id
 router = APIRouter(prefix="/api/v1/streams", tags=["streams"])
 
 
+# Body of the stream routes: the phone's session ID.
 class StreamRequest(BaseModel):
     session_id: str
 
 
+# A UUID as text, or a 400 error. Used by start and stop.
 def _session_id(value: str) -> str:
     try:
         return str(uuid.UUID(value))
@@ -27,6 +29,7 @@ def _session_id(value: str) -> str:
         raise ApiError(400, "invalid_session_id", "session_id must be a UUID.") from None
 
 
+# POST /api/v1/streams/start: called by the phone when you press Start.
 @router.post("/start")
 def start(body: StreamRequest, user_id: str = Depends(signed_in_user_id)) -> dict:
     """The phone pressed Start: this account is now publishing live/<session_id>."""
@@ -50,6 +53,7 @@ def start(body: StreamRequest, user_id: str = Depends(signed_in_user_id)) -> dic
     return {"session": {"session_id": session_id, "started_at": _iso(now)}}
 
 
+# POST /api/v1/streams/stop: called by the phone when you press Stop.
 @router.post("/stop", status_code=status.HTTP_204_NO_CONTENT)
 def stop(body: StreamRequest, user_id: str = Depends(signed_in_user_id)) -> None:
     """The phone pressed Stop (or closed the camera)."""
@@ -61,6 +65,7 @@ def stop(body: StreamRequest, user_id: str = Depends(signed_in_user_id)) -> None
         )
 
 
+# GET /api/v1/streams/recent: the dashboard's session lists (Visual memory, AI history).
 @router.get("/recent")
 def recent(user_id: str = Depends(signed_in_user_id)) -> dict:
     """This account's camera sessions from the last 24 hours (as long as saved frames are kept), newest first."""
@@ -75,6 +80,7 @@ def recent(user_id: str = Depends(signed_in_user_id)) -> dict:
                           "ended_at": _iso(row["ended_at"]) if row["ended_at"] else None} for row in rows]}
 
 
+# GET /api/v1/streams/active: the dashboard's live view finds the phone's stream here.
 @router.get("/active")
 def active(user_id: str = Depends(signed_in_user_id)) -> dict:
     """This account's newest live stream, or {"session": null} when the phone isn't streaming."""

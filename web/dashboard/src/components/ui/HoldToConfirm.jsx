@@ -5,6 +5,7 @@ const HOLD_MS = 1000;
 const UNDO_SECONDS = 5;
 
 // onCommit runs once the Undo window has passed without Undo: do the irreversible work there.
+// Hold-to-delete button with an undo window. Used on System status.
 export default function HoldToConfirm({ label, doneLabel, finalLabel, undoMessage, onConfirm, onUndo, onCommit, disabled = false }) {
   const [phase, setPhase] = useState('idle'); // idle | holding | undo | done
   const [progress, setProgress] = useState(0);
@@ -27,6 +28,7 @@ export default function HoldToConfirm({ label, doneLabel, finalLabel, undoMessag
     return () => window.clearTimeout(timer);
   }, [phase, left]);
 
+  // Moves the progress ring while held.
   const tick = (now) => {
     const done = Math.min(100, ((now - startedAt.current) / HOLD_MS) * 100);
     setProgress(done);
@@ -40,6 +42,7 @@ export default function HoldToConfirm({ label, doneLabel, finalLabel, undoMessag
     onConfirm?.();
   };
 
+  // Pointer or key down: start holding.
   const begin = () => {
     if (disabled || phase !== 'idle' || holding.current) return;
     holding.current = true;
@@ -47,6 +50,8 @@ export default function HoldToConfirm({ label, doneLabel, finalLabel, undoMessag
     startedAt.current = performance.now();
     frame.current = requestAnimationFrame(tick);
   };
+
+  // Let go early: cancel.
   const cancel = () => {
     if (!holding.current) return;
     holding.current = false;
@@ -54,12 +59,15 @@ export default function HoldToConfirm({ label, doneLabel, finalLabel, undoMessag
     setPhase('idle');
     setProgress(0);
   };
+
+  // Undo during the countdown.
   const undo = () => {
     setPhase('idle');
     setProgress(0);
     onUndo?.();
   };
 
+  // Space or Enter.
   const isKey = (event) => event.key === ' ' || event.key === 'Enter';
   const text = { idle: label, holding: 'Keep holding…', undo: doneLabel, done: finalLabel }[phase];
 

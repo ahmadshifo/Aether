@@ -26,6 +26,9 @@ router = APIRouter()
 ERRORS = {status: {"model": ErrorResponse} for status in (401, 404, 422, 500, 502, 503)}
 
 
+# ---------- helpers ----------
+
+# An integer query parameter within limits.
 def _query_integer(value):
     if isinstance(value, bool) or not (isinstance(value, int) or isinstance(value, str) and re.fullmatch(r"[0-9]+", value)):
         raise ValueError("limit must be an integer.")
@@ -35,11 +38,13 @@ def _query_integer(value):
 TimelineLimit = Annotated[int, Field(ge=1, le=100), BeforeValidator(_query_integer)]
 
 
+# A paging cursor as text.
 def encode_cursor(session_id, capture, frame_id):
     payload = {"v": 1, "session_id": str(session_id), "captured_at": as_utc(capture).isoformat(), "frame_id": str(frame_id)}
     return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
 
 
+# Reads a paging cursor back.
 def decode_cursor(value, session_id):
     if value is None:
         return None
@@ -57,6 +62,7 @@ def decode_cursor(value, session_id):
         raise ApiError(422, "invalid_cursor", "Cursor must be a valid timeline cursor for this session.") from None
 
 
+# A frame record as public JSON.
 def public_metadata(row):
     capture = as_utc(row.captured_at)
     return FrameMetadata(frame_id=row.frame_id, session_id=row.session_id, timestamp=capture, captured_at=capture,
@@ -64,12 +70,15 @@ def public_metadata(row):
                          ocr_text=row.ocr_text, objects=row.objects)
 
 
+# Used by search().
 def merge_live_frames(memory, stored, session_id, mode, limit, now, settings):
     """latest/recent also see the blurred live frames held in RAM (not analyzed yet, so their text fields
     are empty). latest: newest first. recent: ranked stored matches first, then live frames spread over
     the window. Live relevance is freshness within the window, never a claim about content."""
     seconds = settings.latest_seconds if mode == "latest" else settings.recent_seconds
     now = as_utc(now)
+    if mode == "latest" and memory is not None and memory.state(session_id).get("frozen_since"):
+        return []
     live = memory.frames(session_id, since=now - timedelta(seconds=seconds)) if memory is not None else []
     seen = {str(frame["frame_id"]) for frame in stored}
     extra = []
@@ -96,6 +105,10 @@ def merge_live_frames(memory, stored, session_id, mode, limit, now, settings):
 
 @router.post("/api/v1/frames/keep", response_model=KeepResponse, status_code=202, responses=ERRORS, tags=["frames"],
              summary="Save the frames an answer used (from the 2-minute live memory)")
+
+# ---------- routes ----------
+
+# POST /api/v1/frames/keep: the AI backend saves the frames an answer used.
 def keep(body: KeepRequest, request: Request, user_id=Depends(get_principal), repository=Depends(get_repository)):
     require_session_access(repository, body.session_id, user_id)
     keeper = request.app.state.keeper
@@ -119,6 +132,8 @@ def keep(body: KeepRequest, request: Request, user_id=Depends(get_principal), re
 
 @router.get("/api/v1/live/state", responses=ERRORS, tags=["frames"],
             summary="How an owned live session's camera is doing: newest picture, too dark, frozen")
+
+# GET /api/v1/live/state: dark / frozen / last picture. Used by the AI backend's alerts and assistant.
 def live_state(session_id: UUID, request: Request, user_id=Depends(get_principal), repository=Depends(get_repository)):
     require_session_access(repository, session_id, user_id)
     memory = request.app.state.memory
@@ -129,6 +144,8 @@ def live_state(session_id: UUID, request: Request, user_id=Depends(get_principal
 
 @router.get("/health", response_model=HealthResponse, tags=["health"],
             summary="HTTP process liveness; does not claim database or AI readiness")
+
+# GET /health. Used by the status page and npm start.
 def health():
     return HealthResponse()
 
@@ -136,6 +153,8 @@ def health():
 @router.post("/api/v1/search", response_model=SearchResponse, responses=ERRORS, tags=["frames"],
              summary="Search an owned session by latest, recent or retained history",
              description="Reuses Task 11 ranking. Latest prioritizes the last 10 seconds, recent searches two minutes, history searches all retained frames. Empty results are successful. Existing login cookies are required.")
+
+# POST /api/v1/search: frames for a question. Called by the AI backend's assistant.
 def search(body: SearchRequest, request: Request, user_id=Depends(get_principal), repository=Depends(get_repository),
            search_service=Depends(get_search_service), settings=Depends(get_search_settings)):
     if body.limit > settings.max_limit:
@@ -156,6 +175,8 @@ def search(body: SearchRequest, request: Request, user_id=Depends(get_principal)
 
 @router.get("/api/v1/frames", response_model=TimelineResponse, responses=ERRORS, tags=["frames"],
             summary="Unexpired frame timeline for an owned session, newest first")
+
+# GET /api/v1/frames: a session's timeline. Used by the dashboard's Visual memory.
 def timeline(session_id: UUID, limit: Annotated[TimelineLimit, Query()] = 20,
              cursor: Annotated[str | None, Query(max_length=768)] = None,
              user_id=Depends(get_principal), repository=Depends(get_repository), clock=Depends(get_clock)):
@@ -172,6 +193,8 @@ def timeline(session_id: UUID, limit: Annotated[TimelineLimit, Query()] = 20,
 
 @router.get("/api/v1/frames/{frame_id}/image", responses={**ERRORS, 200: {"content": {"image/jpeg": {}}, "description": "Authorized private JPEG bytes"}},
             response_class=Response, tags=["frames"], summary="Read a non-expired JPEG after checking session ownership")
+
+# GET /api/v1/frames/{id}/image: one frame's JPEG (faces blurred). Used by the dashboard and the AI backend.
 def image(frame_id: UUID, request: Request, user_id=Depends(get_principal), repository=Depends(get_repository),
           clock=Depends(get_clock)):
     live = request.app.state.memory.get(frame_id)

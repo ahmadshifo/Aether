@@ -10,6 +10,7 @@ const BEEP_EVERY_MS = 2500;
 
 // A short two-tone alarm made in the browser (no sound file). Browsers only allow sound after the page has
 // been clicked once, so before that the banner is silent but still visible.
+// Plays one alarm beep. Used while an SOS is unanswered.
 function beep(context) {
   if (!context || context.state !== 'running') return;
   const now = context.currentTime;
@@ -26,6 +27,7 @@ function beep(context) {
   });
 }
 
+// Red SOS banner with sound on every page until someone presses "I'm on it".
 export default function SosAlerts() {
   const [alerts, setAlerts] = useState([]);
   const [busy, setBusy] = useState(null);
@@ -45,6 +47,7 @@ export default function SosAlerts() {
 
   // Prepare sound on the first click anywhere (browser rule), then beep while an alert is unanswered.
   useEffect(() => {
+    // Browsers allow sound only after a click; this unlocks it.
     const unlock = () => {
       try {
         audio.current ??= new (window.AudioContext || window.webkitAudioContext)();
@@ -61,6 +64,7 @@ export default function SosAlerts() {
     return () => window.clearInterval(timer);
   }, [open.length]);
 
+  // "I'm on it" button: stops the alarm on every dashboard of this account.
   async function acknowledge(alertId) {
     setBusy(alertId);
     try { await safetyClient.acknowledge(alertId); await check(); } finally { setBusy(null); }

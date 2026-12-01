@@ -26,11 +26,15 @@ router = APIRouter(prefix="/api/v1", tags=["status"])
 TIMEOUT = 1.0  # every check is on this PC; anything slower counts as down
 
 
+# ---------- checks ----------
+
+# GET a URL and read its JSON. Used by the checks below.
 def _get_json(url: str):
     with urllib.request.urlopen(url, timeout=TIMEOUT) as response:
         return json.load(response)
 
 
+# True if something listens on the URL's port. Used by check_streaming.
 def _port_open(url: str) -> bool:
     parsed = urlparse(url)
     try:
@@ -40,6 +44,7 @@ def _port_open(url: str) -> bool:
         return False
 
 
+# Names of the MediaMTX streams that are live. Used by check_streaming.
 def _ready_paths():
     api = os.getenv("MEDIAMTX_API_URL", "http://127.0.0.1:9997").rstrip("/")
     try:
@@ -49,6 +54,7 @@ def _ready_paths():
         return None
 
 
+# Is the video server running? Used by status().
 def check_streaming(pool) -> tuple[str, str, set[str] | None]:
     # Both probes run at once: on Windows a refused local port still waits for the timeout.
     paths_job = pool.submit(_ready_paths)
@@ -57,10 +63,11 @@ def check_streaming(pool) -> tuple[str, str, set[str] | None]:
     if ready is not None:
         return "online", "The video server is running.", ready
     if port_job.result():
-        return "online", "The video server is running (its stream list is off).", None
-    return "offline", "The video server (MediaMTX) is not running.", None
+        return "online", "The video server is running.", None
+    return "offline", "The video server is not running.", None
 
 
+# Is the memory (multimedia) service running? Used by status().
 def check_multimedia() -> tuple[str, str]:
     base = os.getenv("MULTIMEDIA_API_URL", "http://127.0.0.1:8003").rstrip("/").replace("//localhost:", "//127.0.0.1:")
     try:
@@ -72,12 +79,14 @@ def check_multimedia() -> tuple[str, str]:
     return "error", "The memory service answered, but reports a problem."
 
 
+# Is the AI key set? Used by status().
 def check_ai() -> tuple[str, str]:
     if not vision_provider.configured():
         return "offline", "No Gemini key yet, so the assistant can't answer questions."
     return "online", "The assistant is ready."
 
 
+# This account's newest live session. Used by status().
 def _live_session(user_id: str):
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute("SELECT session_id, started_at FROM sessions WHERE user_id = %s AND status = 'live' "
@@ -85,6 +94,9 @@ def _live_session(user_id: str):
         return cur.fetchone()
 
 
+# ---------- route ----------
+
+# GET /api/v1/status: the System status page and Overview's health card.
 @router.get("/status")
 def status(user_id: str = Depends(signed_in_user_id)) -> dict:
     with ThreadPoolExecutor(max_workers=3) as pool:

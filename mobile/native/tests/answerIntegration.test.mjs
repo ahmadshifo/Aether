@@ -19,10 +19,10 @@ test('answer request allows first-frame and vision waits but still times out and
   let settled = false;
   const pending = client.ask(request, new AbortController().signal);
   const assertion = assert.rejects(pending.finally(() => { settled = true; }), /server_unavailable/);
-  t.mock.timers.tick(25000);
+  t.mock.timers.tick(59999);
   await Promise.resolve(); await Promise.resolve();
   assert.equal(settled, false);
-  t.mock.timers.tick(15000);
+  t.mock.timers.tick(1);
   await assertion;
   const abort = new AbortController();
   const cancelled = assert.rejects(client.ask(request, abort.signal), /cancelled/);

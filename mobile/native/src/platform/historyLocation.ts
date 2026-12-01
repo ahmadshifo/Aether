@@ -4,23 +4,36 @@ import { areaLabel } from '../storage/historyLocation';
 
 type LocationModule = typeof import('expo-location');
 export type LocationStatus = 'idle' | 'ready' | 'permission' | 'servicesOff' | 'unavailable' | 'unresolved';
+
+// Loads expo-location if this build has it.
 const load = (): LocationModule | undefined => {
   if (!requireOptionalNativeModule('ExpoLocation')) return;
   try { return require('expo-location') as LocationModule; } catch { return; }
 };
 
+// Gets the area name to save with a question (Save area in History setting). Used by Account.tsx.
 export class HistoryLocationSource {
   private status: LocationStatus = 'idle';
   private listeners = new Set<() => void>();
   private generation = 0;
+
+  // Cancels a running lookup.
   cancel = () => { this.generation++; };
   constructor(private allowed: () => boolean, private enabled: () => boolean) {}
+
+  // Current status for React.
   getSnapshot = () => this.status;
+
+  // Lets React re-render on changes.
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+
+  // Updates the status.
   private set(status: LocationStatus) {
     if (!this.allowed() || !this.enabled()) return;
     this.status = status; this.listeners.forEach(listener => listener());
   }
+
+  // Asks for location permission.
   async prepare(signal?: AbortSignal) {
     if (!this.allowed() || !this.enabled() || signal?.aborted) return;
     const location = load();
@@ -32,6 +45,8 @@ export class HistoryLocationSource {
       if (!signal?.aborted) this.set(permission.granted ? 'ready' : 'permission');
     } catch { if (!signal?.aborted) this.set('unresolved'); }
   }
+
+  // One area label for a question, or undefined.
   capture(signal: AbortSignal, timeoutMs = 6000): Promise<HistoryLocation | undefined> {
     if (!this.allowed() || !this.enabled() || signal.aborted) return Promise.resolve(undefined);
     const generation = this.generation;

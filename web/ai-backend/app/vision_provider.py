@@ -20,12 +20,14 @@ import os
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 log = logging.getLogger("ai.vision")
 
 # The phone waits 20 s for an answer and the assistant first waits about 3 s for the frames, so the AI gets at
 # most this long in total (retries included); after that the user hears "I couldn't get an answer".
-BUDGET_SECONDS = 13.0
+BUDGET_SECONDS = 30.0
+REQUEST_SECONDS = 20.0
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # What the user hears when the lens is covered (the assistant also says it without asking the AI).
 BLOCKED = {
@@ -77,16 +79,21 @@ SCHEMA = {
 }
 
 
+# ---------- talking to Gemini ----------
+
+# Raised when Gemini can't answer (no_key, quota, failed). Turned into a spoken message by assistant.py.
 class VisionUnavailable(RuntimeError):
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
 
 
+# True when a Gemini key is set. Used by assistant.py, depth.py and status.py.
 def configured() -> bool:
     return os.getenv("AI_PROVIDER", "gemini").strip().lower() == "gemini" and bool(os.getenv("GEMINI_API_KEY", "").strip())
 
 
+# Used by build_request.
 def _when(seconds: float) -> str:
     """How long before the answer a picture was taken, in words the model can repeat."""
     if seconds <= 1:
@@ -98,6 +105,7 @@ def _when(seconds: float) -> str:
     return f"about {round(seconds / 3600)} hours ago"
 
 
+# The Gemini request: instructions, question and pictures. Used by ask().
 def build_request(question: str, language: str, pictures: list[tuple[bytes, float]], thinking: bool = True,
                   measured: tuple[bytes, str] | None = None) -> dict:
     """The Gemini request body. pictures: (JPEG bytes, seconds since it was taken), newest first.
@@ -122,6 +130,7 @@ def build_request(question: str, language: str, pictures: list[tuple[bytes, floa
     }
 
 
+# Used by ask(), history_answer.py and obstacle.py.
 def parse_response(body: dict) -> tuple[str, bool]:
     """(answer, uncertain) from Gemini's reply. Raises VisionUnavailable when there is no usable answer."""
     candidates = body.get("candidates") or []
@@ -140,6 +149,7 @@ def parse_response(body: dict) -> tuple[str, bool]:
     return answer, bool(data.get("uncertain", True))
 
 
+# One HTTP call to Gemini. Used by _race.
 def _post(model: str, key: str, body: dict, timeout: float) -> dict:
     request = urllib.request.Request(API.format(model=model), data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -147,12 +157,38 @@ def _post(model: str, key: str, body: dict, timeout: float) -> dict:
         return json.load(response)
 
 
+# Gemini usually answers in 2-5 s but sometimes hangs for 20 s+ when Google is busy (measured 2026-11-30).
+# If no answer after HEDGE_SECONDS, the same question is sent once more and whichever answer comes first wins.
+HEDGE_SECONDS = float(os.getenv("GEMINI_HEDGE_SECONDS", "3.5"))
+_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
+
+
+# Used by generate().
+def _race(model: str, key: str, body: dict, timeout: float) -> dict:
+    """_post, plus one backup copy of the request if the first is slow. The first success wins."""
+    first = _pool.submit(_post, model, key, body, timeout)
+    wait([first], timeout=HEDGE_SECONDS)
+    if first.done():
+        # Answered or failed fast (quota, busy, network timeout): the caller's normal retry rules apply.
+        return first.result()
+    backup = _pool.submit(_post, model, key, body, max(timeout - HEDGE_SECONDS, 1.0))
+    error: BaseException | None = None
+    for done in as_completed((first, backup)):
+        try:
+            return done.result()
+        except BaseException as failure:  # noqa: BLE001 - re-raised below when both copies fail
+            error = failure
+    raise error  # type: ignore[misc]
+
+
+# Camera question -> short answer. Used by assistant.describe.
 def ask(question: str, language: str, pictures: list[tuple[bytes, float]],
         measured: tuple[bytes, str] | None = None) -> tuple[str, bool]:
     """One short answer about the pictures, in the user's language."""
     return generate(lambda thinking: build_request(question, language, pictures, thinking, measured), parse_response)
 
 
+# Used by ask(), history_answer.py, depth.py and obstacle.py.
 def generate(make_body, parse):
     """Sends make_body(thinking) to Gemini within the time budget and returns parse(reply).
     Shared by camera questions (ask) and questions about the past (app/history_answer.py)."""
@@ -165,7 +201,7 @@ def generate(make_body, parse):
         if left < 2:
             break
         try:
-            return parse(_post(model, key, make_body(thinking), left))
+            return parse(_race(model, key, make_body(thinking), min(left, REQUEST_SECONDS)))
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:300]
             if error.code == 429:
@@ -177,8 +213,15 @@ def generate(make_body, parse):
                 continue  # Google's side was busy: one quick retry
             log.warning("Gemini answered HTTP %s", error.code)
             raise VisionUnavailable("failed", f"HTTP {error.code}") from None
-        except (urllib.error.URLError, OSError, ValueError) as error:
-            log.warning("Gemini request failed: %s", error)
+        except (urllib.error.URLError, OSError) as error:
+            log.warning("Gemini transport failed: %s", type(error).__name__)
+            # One retry within the shared deadline, not an unlimited wait or a
+            # retry on quota/authentication errors. A slow network is not no AI.
+            if attempt < 1 and deadline - time.monotonic() >= 2:
+                continue
+            raise VisionUnavailable("failed", type(error).__name__) from None
+        except ValueError as error:
+            log.warning("Gemini returned an invalid response: %s", type(error).__name__)
             raise VisionUnavailable("failed", type(error).__name__) from None
         except VisionUnavailable as error:
             log.warning("Gemini gave no usable answer: %s", error)

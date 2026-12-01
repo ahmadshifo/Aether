@@ -93,20 +93,22 @@ def server(tmp_path_factory):
 
 
 class Publisher:
-    def __init__(self, server, session_id):
+    def __init__(self, server, session_id, codec="libx264"):
         self.server, self.session_id = server, session_id
+        self.codec = codec
         self.process = None
 
     def start(self):
         assert self.process is None or self.process.poll() is not None
+        encoder = ["-preset", "ultrafast", "-tune", "zerolatency"] if self.codec == "libx264" else ["-deadline", "realtime", "-cpu-used", "8"]
         command = [self.server["ffmpeg"], "-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi",
-            "-i", "testsrc2=size=320x240:rate=15", "-an", "-c:v", "libx264", "-threads", "1",
-            "-preset", "ultrafast", "-tune", "zerolatency", "-pix_fmt", "yuv420p", "-g", "15",
+            "-i", "testsrc2=size=320x240:rate=15", "-an", "-c:v", self.codec, "-threads", "1",
+            *encoder, "-pix_fmt", "yuv420p", "-g", "15",
             "-rtsp_transport", "tcp", "-f", "rtsp", f"rtsp://127.0.0.1:{self.server['port']}/live/{self.session_id}"]
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         time.sleep(.5)
-        assert self.process.poll() is None, "Owned synthetic H.264 publisher could not start"
+        assert self.process.poll() is None, "Owned synthetic video publisher could not start"
 
     def stop(self):
         if self.process is not None:
@@ -149,6 +151,33 @@ def test_actual_h264_rtsp_decodes_and_releases(stream):
     finally:
         frames.close()
     assert reader.state == StreamState.STOPPED and reader._capture is None
+
+
+def test_actual_vp8_rtsp_produces_different_fresh_frames_for_three_questions(server):
+    sid = uuid4()
+    publisher = Publisher(server, sid, "libvpx")
+    reader = RTSPFrameSource(sid, settings=StreamSettings(f"rtsp://127.0.0.1:{server['port']}/live/SESSION_ID"))
+    frames = None
+    try:
+        publisher.start()
+        frames = reader.frames()
+        samples = []
+        for _ in range(3):
+            asked = datetime.now(UTC)
+            while True:
+                frame = next(frames)
+                if frame.arrived_at > asked:
+                    samples.append(frame)
+                    break
+            time.sleep(.3)
+        assert len({frame.sequence for frame in samples}) == 3
+        assert all(not np.array_equal(left.image, right.image) for left, right in zip(samples, samples[1:]))
+        assert reader.connection_attempts == 1
+    finally:
+        if frames is not None:
+            frames.close()
+        reader.close()
+        publisher.stop()
 
 
 def test_actual_live_sampling_pipeline_without_mysql(stream):

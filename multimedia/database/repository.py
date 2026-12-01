@@ -23,6 +23,9 @@ from .models import Account, EMBEDDING_DIMENSIONS, Frame, LoginSession, StreamSe
 from .validation import as_utc, as_uuid, optional_position, validate_embedding, video_milliseconds
 
 
+# ---------- record shapes ----------
+
+# One saved frame's details (no image bytes). Returned by the read methods below.
 @dataclass(frozen=True)
 class FrameRecord:
     """Internal metadata only; Task 12 must map paths to authorized image URLs."""
@@ -41,18 +44,21 @@ class FrameRecord:
     expires_at: datetime
 
 
+# Where the next page of frames starts.
 @dataclass(frozen=True)
 class FrameCursor:
     captured_at: datetime
     frame_id: UUID
 
 
+# A frame whose 24 hours are over. Used by retention.py.
 @dataclass(frozen=True)
 class ExpiredFrame:
     frame_id: UUID
     expires_at: datetime
 
 
+# The result of deleting one frame.
 @dataclass(frozen=True)
 class FrameDeletion:
     deleted: bool
@@ -60,6 +66,7 @@ class FrameDeletion:
     missing_file: bool = False
 
 
+# A frame's stored search vector.
 @dataclass(frozen=True)
 class StoredEmbedding:
     model: str
@@ -67,6 +74,7 @@ class StoredEmbedding:
     embedding: list[float] = field(repr=False)
 
 
+# A frame's text for semantic search. Used by api/search_service.py.
 @dataclass(frozen=True)
 class SearchCandidate:
     """Read-only projection: no image bytes, private path or ORM identity state.
@@ -85,6 +93,7 @@ class SearchCandidate:
     embedding_model: str | None
 
 
+# A database row -> FrameRecord.
 def _record(row: Frame) -> FrameRecord:
     return FrameRecord(row.frame_id, row.session_id, as_utc(row.captured_at),
                        row.source_frame_index, row.video_timestamp_ms, row.image_path,
@@ -93,6 +102,7 @@ def _record(row: Frame) -> FrameRecord:
                        as_utc(row.created_at, "created_at"), as_utc(row.expires_at, "expires_at"))
 
 
+# Undoes a failed database change.
 def _rollback(session):
     try:
         session.rollback()
@@ -100,7 +110,11 @@ def _rollback(session):
         pass  # Session close still releases the connection; never echo driver details.
 
 
+# ---------- the frame store ----------
+
+# Saves, reads and deletes frames (MySQL row + JPEG file or S3 object). Used by the API, the pipeline and retention.
 class FrameRepository:
+    # Keeps the database and where images are stored.
     def __init__(self, sessions, storage_root: str | Path, retention_hours: int = 24, *, image_store=None):
         if isinstance(retention_hours, bool) or not isinstance(retention_hours, Integral) or retention_hours <= 0:
             raise ValueError("retention_hours must be a positive integer.")
@@ -111,6 +125,7 @@ class FrameRepository:
         # None = JPEGs on local disk under storage_root; otherwise an S3ImageStore (RustFS).
         self.image_store = image_store
 
+    # Builds the repository from the configured database and storage. Used across multimedia.
     @classmethod
     def from_database(cls, database):
         settings = database.settings
@@ -127,6 +142,7 @@ class FrameRepository:
                 database._image_store = store  # one client per Database, reused by every request
         return cls(database.sessions, settings.storage_root, settings.retention_hours, image_store=store)
 
+    # Refuses an unsafe image key.
     @staticmethod
     def _check_key(row) -> str:
         expected = f"{row.session_id}/{row.frame_id}.jpg"
@@ -134,12 +150,14 @@ class FrameRepository:
             raise ImageStorageError("Stored image path does not match its session/frame UUIDs.")
         return expected
 
+    # Used by database/smoke.py.
     def image_exists(self, record) -> bool:
         """Whether the JPEG for this record is present in the active storage backend."""
         if self.image_store is not None:
             return self.image_store.exists(self._check_key(record))
         return self._row_path(record).exists()
 
+    # A safe file path inside the image folder.
     def _safe_path(self, relative: str) -> Path:
         candidate = Path(relative)
         if candidate.is_absolute() or candidate.drive or ".." in candidate.parts:
@@ -151,12 +169,14 @@ class FrameRepository:
             raise ImageStorageError("Stored image path redirects to another file or directory.")
         return path
 
+    # The image path stored in a row.
     def _row_path(self, row: FrameRecord | Frame) -> Path:
         expected = f"{row.session_id}/{row.frame_id}.jpg"
         if row.image_path != expected:
             raise ImageStorageError("Stored image path does not match its session/frame UUIDs.")
         return self._safe_path(row.image_path)
 
+    # Deletes an image that was written but not saved in the database.
     def _remove_created_image(self, path: Path | str, frame_id: UUID):
         try:
             if self.image_store is not None:
@@ -166,6 +186,7 @@ class FrameRepository:
         except OSError:
             raise StorageConsistencyError(f"Image cleanup failed for frame {frame_id}; local recovery is required.") from None
 
+    # Saves one frame (row + JPEG). Used by pipeline.py and live_service.keep_frames.
     def save_frame(self, session_id, captured_at, image, ocr_text="", objects=None, caption="",
                    embedding=None, embedding_model=None, *, frame_id=None,
                    source_frame_index=None, video_timestamp_ms=None) -> UUID:
@@ -240,6 +261,7 @@ class FrameRepository:
                 self._remove_created_image(path, frame_id)
             raise ImageStorageError("Could not write the private JPEG; no database record was inserted.") from None
 
+    # One frame by ID. Used by api/routes.py.
     def get_frame(self, frame_id) -> FrameRecord | None:
         frame_id = as_uuid(frame_id, "frame_id")
         try:
@@ -249,6 +271,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Frame retrieval failed; database details were suppressed.") from None
 
+    # A session's frames. Used by database/smoke.py.
     def list_frames(self, session_id, limit=20, *, before: FrameCursor | None = None) -> list[FrameRecord]:
         session_id = as_uuid(session_id, "session_id")
         if isinstance(limit, bool) or not isinstance(limit, Integral) or not 1 <= limit <= 1000:
@@ -268,6 +291,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Session frame listing failed; database details were suppressed.") from None
 
+    # How many frames a session has.
     def count_frames(self, session_id) -> int:
         session_id = as_uuid(session_id, "session_id")
         try:
@@ -276,6 +300,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Session frame count failed; database details were suppressed.") from None
 
+    # Used by api/search_service.py.
     def iter_search_candidates(self, session_id, start_time=None, end_time=None, *, now=None, batch_size=128, before=None):
         """Keyset pagination over retained metadata; close each session before yielding.
 
@@ -296,6 +321,7 @@ class FrameRepository:
                 raise TypeError("before must be a FrameCursor.")
             initial_cursor = (as_utc(before.captured_at), as_uuid(before.frame_id, "cursor.frame_id"))
 
+        # Yields one page at a time.
         def iterate():
             cursor = initial_cursor
             while True:
@@ -326,6 +352,7 @@ class FrameRepository:
 
         return iterate()
 
+    # Used by api/routes.py (timeline).
     def list_timeline_frames(self, session_id, limit=20, *, before=None, now=None):
         """Read a bounded, unexpired timeline without JPEG or vector validation."""
         if isinstance(limit, bool) or not isinstance(limit, Integral) or not 1 <= limit <= 101:
@@ -338,6 +365,7 @@ class FrameRepository:
         finally:
             iterator.close()
 
+    # True if the user exists. Used by api/security.py.
     def has_account(self, user_id) -> bool:
         user_id = as_uuid(user_id, "user_id")
         try:
@@ -346,6 +374,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Account lookup failed; database details were suppressed.") from None
 
+    # True if the session belongs to the user. Used by api/security.py.
     def session_owned_by(self, session_id, user_id) -> bool:
         session_id, user_id = as_uuid(session_id, "session_id"), as_uuid(user_id, "user_id")
         try:
@@ -355,6 +384,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Session access lookup failed; database details were suppressed.") from None
 
+    # Used by api/security.py to sign in with the backend's cookie.
     def get_refresh_user(self, token_hash, *, now, max_age):
         """Read the existing backend's hashed refresh sessions; never issue tokens."""
         if not isinstance(token_hash, str) or len(token_hash) != 64 or any(c not in "0123456789abcdef" for c in token_hash):
@@ -368,6 +398,7 @@ class FrameRepository:
         except SQLAlchemyError:
             raise RepositoryError("Authentication lookup failed; database details were suppressed.") from None
 
+    # A frame's JPEG bytes. Used by api/routes.py (image).
     def load_frame_image(self, frame_id) -> bytes | None:
         row = self.get_frame(frame_id)
         if row is None:
@@ -383,12 +414,14 @@ class FrameRepository:
         except OSError:
             raise ImageStorageError("The frame exists but its private JPEG is unavailable.") from None
 
+    # A frame's search vector.
     def get_embedding(self, frame_id) -> StoredEmbedding | None:
         row = self.get_frame(frame_id)
         if row is None or row.embedding is None:
             return None
         return StoredEmbedding(row.embedding_model, EMBEDDING_DIMENSIONS, row.embedding)
 
+    # Used by retention.py so only one cleanup runs at a time.
     @contextmanager
     def retention_lock(self):
         """Connection-owned MySQL lock, shared by workers using this database.
@@ -416,6 +449,7 @@ class FrameRepository:
                     connection.invalidate()
             connection.close()
 
+    # Used by retention.py.
     def iter_expired_frames(self, now, *, batch_size=100, session_id=None):
         """Keyset pages of IDs/expiry only. No images or vectors loaded."""
         now = as_utc(now, "now")
@@ -443,12 +477,15 @@ class FrameRepository:
                 yield ExpiredFrame(identifier, as_utc(expiry, "expires_at"))
             before = (rows[-1][1], rows[-1][0])
 
+    # Deletes one expired frame. Used by retention.py.
     def delete_expired_frame(self, frame_id, now) -> FrameDeletion:
         return self._delete_frame(frame_id, expires_before=as_utc(now, "now"))
 
+    # Deletes one frame now.
     def delete_frame(self, frame_id) -> bool:
         return self._delete_frame(frame_id).deleted
 
+    # Deletes the row and its image safely (image moved aside first).
     def _delete_frame(self, frame_id, *, expires_before=None) -> FrameDeletion:
         frame_id = as_uuid(frame_id, "frame_id")
         path = quarantine = None
@@ -498,6 +535,7 @@ class FrameRepository:
             raise RepositoryError("Frame deletion failed; transaction rolled back and any moved JPEG was restored.") from None
 
 
+# Command line: prints the repository status.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke-test", action="store_true")

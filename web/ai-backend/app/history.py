@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api/v1", tags=["history"])
 
 QUESTION_TABLE = """CREATE TABLE IF NOT EXISTS questions (
     question_id        CHAR(36)     NOT NULL PRIMARY KEY,
-    user_id            CHAR(36)     NOT NULL,
+    user_id            CHAR(36) CHARACTER SET ascii COLLATE ascii_bin     NOT NULL,
     session_id         CHAR(36)     NOT NULL,
     asked_at           DATETIME(3)  NOT NULL,
     question           TEXT         NOT NULL,
@@ -44,6 +44,7 @@ QUESTION_TABLE = """CREATE TABLE IF NOT EXISTS questions (
 )"""
 RETENTION = timedelta(hours=24)
 
+# Creates the questions table at startup. Called by main.py.
 def init_history_table() -> None:
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute(QUESTION_TABLE)
@@ -60,6 +61,7 @@ def init_history_table() -> None:
                         raise
 
 
+# A UUID as text, or a 400 error naming the bad field. Used by the routes here and safety.py.
 def _uuid(value: str, field: str) -> str:
     try:
         return str(uuid.UUID(str(value)))
@@ -67,6 +69,7 @@ def _uuid(value: str, field: str) -> str:
         raise ApiError(400, f"invalid_{field}", f"{field} must be a UUID.") from None
 
 
+# Saves one question and answer. Called by routes.py after /ask.
 def record_question(user_id: str, session_id: str, question_id: str, question: str, answer: str,
                     language: str, uncertain: bool, evidence_frame_ids: list[str], asked_at: datetime | None = None,
                     location: HistoryLocation | None = None) -> None:
@@ -85,6 +88,7 @@ def record_question(user_id: str, session_id: str, question_id: str, question: s
         )
 
 
+# One saved question by its ID. Used by routes.py so a retried /ask returns the same answer.
 def get_question(user_id: str, question_id: str) -> dict | None:
     """The saved record for this account's question_id, or None (used to make /ask safe to retry)."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -94,6 +98,7 @@ def get_question(user_id: str, question_id: str) -> dict | None:
     return _record(row) if row else None
 
 
+# A database row as the JSON the dashboard and phone expect.
 def _record(row: dict) -> dict:
     evidence = row["evidence_frame_ids"]
     return {
@@ -107,6 +112,7 @@ def _record(row: dict) -> dict:
     }
 
 
+# The paging cursor for the row after which the next page starts.
 def _cursor(row: dict) -> str:
     # The raw DATETIME(3) value, not the record's whole-second text: a question asked earlier in the same second
     # as the last one on a page would otherwise fall between the pages.
@@ -114,6 +120,7 @@ def _cursor(row: dict) -> str:
     return base64.urlsafe_b64encode(f"{moment}|{row['question_id']}".encode()).decode().rstrip("=")
 
 
+# Reads a paging cursor back; 400 if it was not made by this API.
 def _decode(cursor: str) -> tuple[datetime, str]:
     try:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
@@ -123,6 +130,7 @@ def _decode(cursor: str) -> tuple[datetime, str]:
         raise ApiError(400, "invalid_cursor", "cursor is not a value returned by this API.") from None
 
 
+# DELETE /api/v1/questions: Clear history on the phone, dashboard Profile and System status.
 @router.delete("/questions")
 def delete_questions(session_id: str | None = None, user_id: str = Depends(signed_in_user_id)) -> dict:
     """Deletes the signed-in account's questions and answers (one session, or all). Cannot be undone."""
@@ -135,6 +143,7 @@ def delete_questions(session_id: str | None = None, user_id: str = Depends(signe
         return {"deleted": cur.rowcount}
 
 
+# GET /api/v1/questions: AI history page, phone History and Overview's latest answer.
 @router.get("/questions")
 def questions(session_id: str | None = None, limit: int = Query(20, ge=1, le=100), cursor: str | None = None,
               user_id: str = Depends(signed_in_user_id)) -> dict:

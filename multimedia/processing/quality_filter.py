@@ -13,6 +13,7 @@ import numpy as np
 from .image_utils import to_grayscale
 
 
+# Sharpness result.
 @dataclass(frozen=True)
 class QualityResult:
     sharpness_score: float
@@ -21,6 +22,7 @@ class QualityResult:
     accepted: bool
 
 
+# Checks the threshold.
 def _validate_threshold(threshold: float) -> float:
     if isinstance(threshold, bool) or not isinstance(threshold, Real):
         raise TypeError("threshold must be a finite nonnegative real number.")
@@ -66,6 +68,7 @@ def is_blurry(image: np.ndarray, threshold: float = 100.0) -> bool:
     return evaluate_quality(image, threshold).is_blurry
 
 
+# Command line: check an image.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="Local image file path")

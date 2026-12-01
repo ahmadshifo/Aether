@@ -1,10 +1,14 @@
 export const googleArPrivacyUrl = 'https://policies.google.com/privacy';
 
+// 1.5 -> 1.5 / 1,5 / ١٫٥ in the user's language.
 function formatMeters(value: number, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
 }
 // Metric, as in Lebanon: under one meter it is said in centimeters (nearest 10), e.g. "80 centimeters".
+// Meters rounded to 10 cm.
 const centimeters = (meters: number) => Math.round(meters * 10) * 10;
+
+// True under one meter (said in centimeters).
 const short = (meters: number) => centimeters(meters) < 100;
 
 export const depthCopy = {
@@ -12,6 +16,10 @@ export const depthCopy = {
     title: 'Distance', warnings: 'Nearby obstacle warnings',
     description: 'Speak when the camera detects something ahead within two meters. It may miss low, narrow or reflective obstacles.',
     near: 'Something is close ahead.',
+    // Spoken when the AI can't name it in time: the measured distance alone.
+    nearAt: (meters: number) => short(meters)
+      ? `Careful: something ahead, about ${centimeters(meters)} centimeters away.`
+      : `Careful: something ahead, about ${formatMeters(meters, 'en')} ${formatMeters(meters, 'en') === '1' ? 'meter' : 'meters'} away.`,
     aim: 'Move the phone slightly, then center the object and hold the phone steady.',
     unavailable: 'Distance readings are unavailable on this camera.',
     measuring: 'Distance sensor active.',
@@ -28,6 +36,9 @@ export const depthCopy = {
     title: 'Distance', warnings: 'Alertes d’obstacles proches',
     description: 'Énonce une alerte si la caméra détecte un obstacle devant vous à moins de deux mètres. Certains obstacles bas, étroits ou réfléchissants peuvent passer inaperçus.',
     near: 'Quelque chose est proche, devant vous.',
+    nearAt: (meters: number) => short(meters)
+      ? `Attention : quelque chose devant vous, à environ ${centimeters(meters)} centimètres.`
+      : `Attention : quelque chose devant vous, à environ ${formatMeters(meters, 'fr')} ${Math.round(meters * 10) < 20 ? 'mètre' : 'mètres'}.`,
     aim: 'Bougez légèrement le téléphone, puis centrez l’objet et tenez le téléphone immobile.',
     unavailable: 'La mesure de distance est indisponible avec cette caméra.',
     measuring: 'Le capteur de distance est actif.',
@@ -42,6 +53,9 @@ export const depthCopy = {
     title: 'المسافة', warnings: 'تنبيهات العوائق القريبة',
     description: 'ينطق الهاتف بتنبيه عندما ترصد الكاميرا عائقًا أمامك على بُعد أقل من مترين. قد تفوتها العوائق المنخفضة أو الرفيعة أو العاكسة.',
     near: 'هناك شيء قريب أمامك.',
+    nearAt: (meters: number) => short(meters)
+      ? `انتبه: يوجد شيء أمامك على بعد نحو ${formatMeters(centimeters(meters), 'ar-EG')} سنتيمتر.`
+      : `انتبه: يوجد شيء أمامك على بعد نحو ${formatMeters(meters, 'ar-EG')} متر.`,
     aim: 'حرّك الهاتف قليلًا، ثم وجّه وسط الكاميرا نحو الجسم وثبّت الهاتف.',
     unavailable: 'قياس المسافة غير متاح بهذه الكاميرا.',
     measuring: 'مستشعر المسافة يعمل.',

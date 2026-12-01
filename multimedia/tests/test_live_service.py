@@ -158,15 +158,29 @@ def test_latest_merges_live_frames_newest_first():
     assert all(f["session_id"] == str(SESSION) for f in frames)
 
 
-def test_a_repeated_view_is_one_frame_with_a_fresh_time():
+def test_each_capture_keeps_its_own_pixels_id_and_original_timestamp():
     memory = FrameMemory(clock=lambda: NOW)
     first = memory.add(SESSION, scene(5), NOW - timedelta(seconds=40), 1, 1000)
     for seconds in (30, 20, 10):  # a still camera repeats the same picture
         repeat = memory.add(SESSION, scene(5), NOW - timedelta(seconds=seconds), 50 - seconds, 0)
     frames = memory.frames(SESSION)
-    assert len(frames) == 1 and repeat.frame_id == first.frame_id
+    assert len(frames) == 4 and repeat.frame_id != first.frame_id
     assert frames[0].captured_at == NOW - timedelta(seconds=10)  # still counts as the latest view
-    assert memory.get(first.frame_id).frame_index == 40
+    assert memory.get(first.frame_id).frame_index == 1
+    assert memory.get(first.frame_id).captured_at == NOW - timedelta(seconds=40)
+    assert not frames[0].frozen  # still pixels, advancing source timestamp/sequence
+
+
+def test_a_small_scene_change_does_not_receive_old_jpeg_with_a_new_time():
+    memory = FrameMemory(clock=lambda: NOW)
+    image = scene(5)
+    first = memory.add(SESSION, image, NOW - timedelta(seconds=1), 1)
+    changed = image.copy()
+    changed[100:110, 100:120] = 255  # small text/sign change below whole-image duplicate threshold
+    second = memory.add(SESSION, changed, NOW, 2)
+    assert second.jpeg != first.jpeg
+    assert second.frame_id != first.frame_id
+    assert memory.get(first.frame_id).jpeg == first.jpeg
 
 
 def test_a_changed_view_is_a_new_frame():
@@ -211,9 +225,9 @@ def test_a_still_but_live_camera_is_not_frozen():
     for seconds in range(10, -1, -1):  # sensor noise: tiny changes every frame
         noisy = np.clip(base + np.random.default_rng(seconds).integers(-2, 3, base.shape), 0, 255).astype(np.uint8)
         item = memory.add(SESSION, noisy, NOW - timedelta(seconds=seconds))
-    assert len(memory.frames(SESSION)) == 1 and not item.frozen
+    assert len(memory.frames(SESSION)) == 11 and not item.frozen
     settings = SimpleNamespace(latest_seconds=10, recent_seconds=120)
-    assert len(merge_live_frames(memory, [], SESSION, "latest", 3, NOW, settings)) == 1
+    assert len(merge_live_frames(memory, [], SESSION, "latest", 3, NOW, settings)) == 3
 
 
 def test_a_short_identical_run_is_not_frozen_and_a_new_view_resets_it():
@@ -227,7 +241,7 @@ def test_a_short_identical_run_is_not_frozen_and_a_new_view_resets_it():
 def test_frozen_video_is_not_saved_again_every_interval():
     repository, memory = FakeRepository(), FrameMemory(clock=lambda: NOW + timedelta(seconds=60))
     combined, clock = pipeline(repository, memory)
-    outcomes = [feed(combined, clock, scene(9), i, i) for i in range(60)]
+    outcomes = [feed(combined, clock, scene(9), 0, i) for i in range(60)]
     assert len(repository.saved) == 1  # the first picture, before it counted as frozen
     assert outcomes[-1].selection_reason == "frozen_video"
 

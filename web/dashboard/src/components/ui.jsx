@@ -25,6 +25,7 @@ const ICON_PATHS = {
   key: (<><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M17 6l3 3" /></>),
 };
 
+// An icon from the shared icon set by name. Used on every page.
 export function Icon({ name, size = 18, strokeWidth = '1.8', ...rest }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
@@ -34,6 +35,7 @@ export function Icon({ name, size = 18, strokeWidth = '1.8', ...rest }) {
   );
 }
 
+// The title block at the top of every page.
 export function PageHeader({ eyebrow, title, subtitle, actions }) {
   return (
     <header className="page-header">
@@ -51,8 +53,10 @@ export function PageHeader({ eyebrow, title, subtitle, actions }) {
 export const UserContext = createContext(null);
 
 // Two initials: "Team preview" → "TP".
+// "Mhmd Akhdar" -> "MA". Used by Avatar.
 export const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((word) => word.charAt(0)).join('').toUpperCase() || '?';
 
+// The round initials badge. Used in the nav and on Profile.
 export function Avatar({ name, large = false }) {
   const user = useContext(UserContext);
   return <span className={`avatar${large ? ' avatar-lg' : ''}`} aria-hidden="true">{initials(name ?? user?.name)}</span>;
@@ -62,6 +66,7 @@ export const STATUS_LABELS = { online: 'Online', connecting: 'Connecting', offli
 export const STATUS_PILL = { online: 'pill-ok', connecting: 'pill-warn', offline: 'pill-danger', error: 'pill-danger' };
 
 // A service status (ServiceStatus enum) as a pill; the word is always shown, never colour alone.
+// The online / connecting / offline / error badge. Used by status cards.
 export function StatusPill({ status }) {
   return <span className={`pill ${STATUS_PILL[status]}`}><span className="dot" />{STATUS_LABELS[status]}</span>;
 }
@@ -76,6 +81,13 @@ const dateFormat = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 
+// ---------- time formatting ----------
+
+// "10:42:07". Used across pages.
 export const formatTime = (iso) => timeFormat.format(new Date(iso));
+
+// "10:42". Used across pages.
 export const formatShortTime = (iso) => shortTimeFormat.format(new Date(iso));
+
+// "1 Dec 2026". Used across pages.
 export const formatDate = (iso) => dateFormat.format(new Date(iso));

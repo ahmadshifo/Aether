@@ -30,17 +30,22 @@ from .ocr_service import (OCRResult, OCRService, OCRAuthenticationError,
 _FRAME_VIDEO_TIME = object()
 
 
+# ---------- settings and results ----------
+
+# Pipeline settings.
 @dataclass(frozen=True)
 class PipelineSettings:
     sample_interval_seconds: float = 1
     max_test_frames: int = 5
 
+    # Checks the values.
     def __post_init__(self):
         if isinstance(self.sample_interval_seconds, bool) or not isinstance(self.sample_interval_seconds, (float, int)) or not math.isfinite(self.sample_interval_seconds) or self.sample_interval_seconds < 1:
             raise ValueError("sample_interval_seconds must be finite and at least 1 second.")
         if type(self.max_test_frames) is not int or not 1 <= self.max_test_frames <= 10000:
             raise ValueError("max_test_frames must be an integer from 1 to 10000.")
 
+    # Reads them from the environment.
     @classmethod
     def from_env(cls):
         values = dotenv_values(Path(__file__).resolve().parents[1] / "api" / ".env", interpolate=False)
@@ -48,6 +53,7 @@ class PipelineSettings:
                    int(os.environ.get("PIPELINE_MAX_TEST_FRAMES", values.get("PIPELINE_MAX_TEST_FRAMES", "5"))))
 
 
+# What happened to one frame (saved, skipped, failed).
 @dataclass
 class FrameOutcome:
     source_frame_index: int
@@ -64,6 +70,7 @@ class FrameOutcome:
     fatal: bool = False
 
 
+# What a whole run did.
 @dataclass
 class ProcessingResult:
     session_id: str
@@ -86,9 +93,11 @@ class ProcessingResult:
     duration_seconds: float = 0
     fatal_error: str | None = None
 
+    # As JSON.
     def to_dict(self):
         return asdict(self)
 
+    # Adds one frame's outcome.
     def add(self, outcome):
         self.outcomes.append(outcome)
         self.sampled_frames += 1
@@ -107,6 +116,9 @@ class ProcessingResult:
             self.stage_counts[name][{"success": "successes", "failed": "failures", "skipped": "skipped"}[status]] += 1
 
 
+# ---------- pipeline ----------
+
+# Frame -> select (sharp, new) -> OCR, vision, vector -> save. Used by live_service and the demos.
 class MultimediaPipeline:
     """Caller-owned dependencies. One instance/run at a time, reset per video.
 
@@ -117,6 +129,7 @@ class MultimediaPipeline:
     runs. Storage uncertainty stops the run and preserves recovery evidence.
     """
 
+    # Keeps the services and repository.
     def __init__(self, *, ocr_service, vision_service, embedding_service,
                  repository=None, frame_selector=None, frame_extractor=FrameExtractor,
                  settings=None, clock=None, mocked=False):
@@ -142,6 +155,7 @@ class MultimediaPipeline:
         self.clock = clock or (lambda: datetime.now(UTC))
         self.mocked = bool(mocked)
 
+    # A live frame from the phone. Called by live_service.CombinedLivePipeline.
     def process_live_frame(self, image, session_id, *, captured_at, source_frame_index, elapsed_ms, dry_run=False):
         """Receiver arrival UTC is capture evidence; monotonic elapsed time is
         used only by selection, never stored as a prerecorded-video timestamp.
@@ -150,6 +164,7 @@ class MultimediaPipeline:
         return self.process_frame(frame, session_id, captured_at=captured_at,
                                   dry_run=dry_run, video_timestamp_ms=None)
 
+    # One already-decoded frame.
     def process_frame(self, frame: ExtractedFrame, session_id, *, captured_at=None, dry_run=False,
                       video_timestamp_ms=_FRAME_VIDEO_TIME):
         """Reuse with already-decoded frames; caller manages selector reset/order.
@@ -220,6 +235,7 @@ class MultimediaPipeline:
                 EmbeddingAuthenticationError, EmbeddingConfigurationError, EmbeddingRateLimitError))
         return outcome
 
+    # A whole video file (demos).
     def process_video(self, video_path, session_id=None, *, recording_start=None, dry_run=False):
         sid = as_uuid(uuid4() if session_id is None else session_id, "session_id")
         if type(dry_run) is not bool:
@@ -259,6 +275,7 @@ class MultimediaPipeline:
         return result
 
 
+# Command line: process a video.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True)

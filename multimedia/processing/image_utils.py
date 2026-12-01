@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 
+# Encoding failed.
 class ImageEncodingError(ValueError):
     pass
 
@@ -48,6 +49,7 @@ def encode_jpeg(image: np.ndarray) -> bytes:
     return encoded.tobytes()
 
 
+# An image as a data: URL (for AI requests).
 def image_to_data_url(image: np.ndarray) -> str:
     payload = base64.b64encode(encode_jpeg(image)).decode("ascii")
     return f"data:image/jpeg;base64,{payload}"

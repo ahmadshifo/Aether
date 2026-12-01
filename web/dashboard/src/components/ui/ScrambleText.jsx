@@ -7,6 +7,7 @@ const CHARSETS = { text: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%', hex: '0123456
 const KEEP = new Set([' ', '-', '/']);
 
 // step = characters revealed per tick (0.4 for read text, 1.2 for IDs); keepPrefix = leading characters never scrambled.
+// Text that scrambles then settles into the target (decoration).
 export function useScramble(target, { runKey = 0, charset = 'text', step = 0.4, tick = 45, keepPrefix = 0 } = {}) {
   const reduced = useReducedMotion();
   const [shown, setShown] = useState(target);
@@ -18,6 +19,8 @@ export function useScramble(target, { runKey = 0, charset = 'text', step = 0.4, 
     }
     const chars = CHARSETS[charset];
     let revealed = keepPrefix;
+
+    // Draws one step.
     const draw = () => target.split('')
       .map((ch, i) => (KEEP.has(ch) || i < revealed ? ch : chars[Math.floor(Math.random() * chars.length)]))
       .join('');
@@ -37,6 +40,7 @@ export function useScramble(target, { runKey = 0, charset = 'text', step = 0.4, 
   return { shown, settled: shown === target };
 }
 
+// The ScrambleText element. Used on Overview and Live camera.
 export default function ScrambleText({ text, className = '', ...options }) {
   const { shown } = useScramble(text, options);
   return (

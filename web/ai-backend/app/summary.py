@@ -24,6 +24,7 @@ TOPICS = (
 )
 
 
+# Used by build_summary and assistant.describe (cane reminder).
 def topic_of(question: str) -> str:
     """The group a question belongs to: reading, finding, safety, describing or other."""
     text = question.lower()
@@ -33,6 +34,7 @@ def topic_of(question: str) -> str:
     return "other"
 
 
+# Used by summary().
 def day_window(now_utc: datetime, tz_offset_minutes: int) -> tuple[datetime, datetime]:
     """Start and end of the caregiver's today, as naive UTC (like the database).
 
@@ -43,6 +45,7 @@ def day_window(now_utc: datetime, tz_offset_minutes: int) -> tuple[datetime, dat
     return start, start + timedelta(days=1)
 
 
+# Used by build_summary.
 def camera_minutes(sessions: list[dict], start: datetime, end: datetime, now: datetime) -> int:
     """Minutes the camera was streaming inside [start, end); a session still live counts up to now."""
     total = timedelta()
@@ -54,6 +57,7 @@ def camera_minutes(sessions: list[dict], start: datetime, end: datetime, now: da
     return round(total.total_seconds() / 60)
 
 
+# Builds the counts and text of the daily summary. Used by summary(); tested in tests/test_summary.py.
 def build_summary(questions: list[dict], sessions: list[dict], sos: list[dict],
                   start: datetime, end: datetime, now: datetime, tz_offset_minutes: int) -> dict:
     """Everything on the summary card, from plain rows (kept separate from the database so it can be tested)."""
@@ -82,6 +86,7 @@ def build_summary(questions: list[dict], sessions: list[dict], sos: list[dict],
     }
 
 
+# GET /api/v1/summary: the Daily summary card on Overview (DailySummary.jsx).
 @router.get("/summary")
 def summary(tz_offset: int = Query(0, ge=-840, le=840), user_id: str = Depends(signed_in_user_id)) -> dict:
     """Today's summary for the signed-in account (see the module description)."""

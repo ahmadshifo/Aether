@@ -13,6 +13,7 @@ TABLES = ("frames", "login_sessions", "sessions", "users")
 MYSQL_DIR = pathlib.Path(os.getenv("AETHER_MYSQL_DIR", pathlib.Path.home() / "mysql84"))
 
 
+# Reads KEY=value lines from a .env file.
 def read_env(path):
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():

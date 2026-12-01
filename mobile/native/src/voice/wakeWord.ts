@@ -1,10 +1,11 @@
 import { recognize } from './recognition';
 import { heardWakeWord, WAKE_PHRASES } from './wakePhrase';
 
-const FATAL = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'];
+const FATAL = ['not-allowed', 'service-not-allowed', 'language-not-supported'];
 
 // Listens only while the caller keeps it running; onWake fires after the microphone is released for the Assistant.
 // Always uses English, even in Arabic mode: phones may have no offline Arabic speech, and this must stay on the device.
+// Listens on the phone for Hey Aether and calls onWake. Used by Account.tsx while Hey Aether is on.
 export function listenForWakeWord(onWake: () => void, onUnavailable: () => void) {
   const request = new AbortController();
   let stopCurrent: (() => Promise<void>) | undefined;
@@ -49,7 +50,7 @@ export function listenForWakeWord(onWake: () => void, onUnavailable: () => void)
           if (FATAL.includes(code)) finish(onUnavailable);
           else restart(1000);
         },
-      }, request.signal, { continuous: true, onDevice: true, phrases: WAKE_PHRASES }));
+      }, request.signal, { continuous: true, onDevice: true, phrases: WAKE_PHRASES, wakeAlternative: text => heardWakeWord(text, Date.now() - previousAt < 3000 ? previous : '') }));
       stopCurrent = await startup;
       startup = undefined;
       if (request.signal.aborted) await stopCurrent();

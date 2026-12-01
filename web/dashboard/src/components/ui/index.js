@@ -7,7 +7,6 @@ export { default as HoldToConfirm } from './HoldToConfirm.jsx';
 export { default as LiveDot } from './LiveDot.jsx';
 export { default as LogoTraceLoader } from './LogoTraceLoader.jsx';
 export { default as PlayingCards } from './PlayingCards.jsx';
-export { default as ReceiptPrinter } from './ReceiptPrinter.jsx';
 export { default as ScrambleText, useScramble } from './ScrambleText.jsx';
 export { default as ScrollFadeList } from './ScrollFadeList.jsx';
 export { default as Segmented } from './Segmented.jsx';

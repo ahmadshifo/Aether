@@ -9,7 +9,9 @@ import java.nio.ByteBuffer;
 
 // Only invoked for an explicit named distance question. Sample directly at the output
 // resolution, keeping image data in memory and leaving the full-resolution preview alone.
+// Camera image -> small upright JPEG for snapshots.
 final class CameraJpeg {
+    // Encodes and rotates.
     static String encode(Image image, int clockwiseDegrees) {
         int w = image.getWidth(), h = image.getHeight();
         float scale = Math.min(1f, 480f / Math.max(w, h));
@@ -48,8 +50,10 @@ final class CameraJpeg {
         }
     }
 
+    // Keeps a value in 0-255.
     private static int clamp(int n) { return Math.max(0, Math.min(255, n)); }
 
+    // Reads one image plane.
     private static final class Plane {
         final ByteBuffer data;
         final int row, pixel;

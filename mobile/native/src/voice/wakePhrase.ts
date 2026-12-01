@@ -9,6 +9,7 @@ const ONE_WORD = /\bheather\b/i;
 // Asks the recognizer to expect this phrase instead of a similar-sounding ordinary word.
 export const WAKE_PHRASES = ['Hey Aether', 'Hey Ether', 'Aether'];
 // The recognizer can deliver "Hey" and the name as separate results, so the previous one counts too.
+// True when the heard text contains Hey Aether. Used by wakeWord.ts.
 export const heardWakeWord = (text: string, previous = '') => {
   const heard = `${previous} ${text}`;
   return PHRASE.test(heard) || ONE_WORD.test(heard);

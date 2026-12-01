@@ -1,6 +1,7 @@
 // Member 2: Ticket: perforated session card with two half-circle notches and a LIVE stub.
 import Barcode from './Barcode.jsx';
 
+// The session ticket on System status.
 export default function Ticket({ id, facts, stub = 'LIVE' }) {
   return (
     <section className="ticket" aria-label="Session ticket">

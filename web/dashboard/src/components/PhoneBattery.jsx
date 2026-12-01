@@ -5,11 +5,14 @@ import { safetyClient } from '../services/safetyClient.js';
 
 const CHECK_EVERY_MS = 15000;
 
+// The phone's battery card on Overview (GET /api/v1/device).
 export default function PhoneBattery() {
   const [device, setDevice] = useState(null);
 
   useEffect(() => {
     let alive = true;
+
+    // Fetches the battery once.
     const check = () => safetyClient.device().then((value) => { if (alive) setDevice(value); }).catch(() => {});
     check();
     const timer = window.setInterval(check, CHECK_EVERY_MS);

@@ -1,8 +1,9 @@
 import React, { useSyncExternalStore } from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Dimensions, Pressable, Share, TextInput, View } from 'react-native';
-import { UIContext, Button, HoldButton, Sheet, T } from '../src/components/ui';
+import { Animated, Dimensions, Pressable, Share, TextInput, View } from 'react-native';
+import { UIContext, Button, HoldButton, Reveal, Sheet, T } from '../src/components/ui';
+import { QuestionDeck } from '../src/components/QuestionDeck';
 import { monoCopy } from '../src/i18n/monoCopy';
 import { uiCopy } from '../src/i18n/uiCopy';
 import { authCopy } from '../src/i18n/authCopy';
@@ -14,6 +15,8 @@ import { AuthScreen } from '../src/screens/AuthScreen';
 import { ConnectionScreen } from '../src/screens/ConnectionScreen';
 import { HelpScreen } from '../src/screens/HelpScreen';
 import { Account } from '../src/screens/Account';
+import { AssistantScreen } from '../src/screens/AssistantScreen';
+import { liveCopy } from '../src/voice/liveVoice';
 import { AuthController } from '../src/auth/authController';
 import { defaultEndpoints } from '../src/platform/config';
 import { capabilities, loadRecognition, loadRtc } from '../src/platform/capabilities';
@@ -32,6 +35,20 @@ const wrapper = (children: React.ReactNode, language: Language = 'en', colors = 
 async function render(element: React.ReactNode) { let tree!: renderer.ReactTestRenderer; await act(async () => { tree = renderer.create(element); }); return tree; }
 async function press(tree: renderer.ReactTestRenderer, label: string) { const item = tree.root.findAllByType(Button).find(x => x.props.label === label); expect(item).toBeTruthy(); await act(async () => { item!.props.onPress(); }); }
 afterEach(() => jest.clearAllMocks());
+test.each(['en', 'ar', 'fr'] as const)('caregiver call shows its hangup control without a competing Resume button: %s', async language => {
+  const endLiveVoice = jest.fn();
+  const tree = await render(wrapper(<AssistantScreen media={{ active: true, liveCall: true, phase: 'paused',
+    camera: true, cameraPaused: false, transport: 'connected', registry: 'registered', transcript: '',
+    error: '', voiceError: '', cameraError: '', sos: 'off' }} controller={{ endLiveVoice } as any}
+    camera={{} as any} caps={{ go: false, webrtc: false, recognition: true }} prompt={null}
+    start={() => {}} back={() => {}} changeLanguage={() => {}} />, language));
+  const labels = tree.root.findAllByType(Button).map(node => node.props.label);
+  expect(labels).toContain(liveCopy[language].end);
+  expect(labels).not.toContain(copies(language).m.resume);
+  expect(JSON.stringify(tree.toJSON())).toContain(liveCopy[language].active);
+  await press(tree, liveCopy[language].end); expect(endLiveVoice).toHaveBeenCalledTimes(1);
+  await act(async () => tree.unmount());
+});
 test.each(['en', 'ar', 'fr'] as const)('History displays, searches and copies the saved area: %s', async language => {
   const repository = new HistoryRepository({ userId: user.user_id, source: `location-ui-${language}`, epoch: 1 }, { read: async () => null, write: async () => {}, collect: async () => {} }, () => true);
   await repository.ready;
@@ -177,4 +194,26 @@ test.each(['en', 'ar', 'fr'] as const)('account History keeps cached answers off
   expect(stop).toHaveBeenCalledTimes(1); expect(api.clear).toHaveBeenCalledTimes(1); expect(confirm.props.disabled).toBe(true); expect(repository.getSnapshot().items).toHaveLength(2);
   await act(async () => resolveDelete(2)); expect(repository.getSnapshot().items).toHaveLength(0); expect(JSON.stringify(tree.toJSON())).toContain(h.cleared);
   await act(async () => tree.unmount()); sync.dispose(); repository.dispose();
+});
+
+describe('decorative motion', () => {
+  const deck = (motion: boolean, selected: number) => <UIContext.Provider value={{ language: 'en', colors: light, fonts: false, motion, haptics: false }}>
+    <QuestionDeck questions={monoCopy.en.questions} selected={selected} onSelect={() => {}} hint="" />
+  </UIContext.Provider>;
+  test.each([true, false])('the quick-question cards animate only when decorative motion is on: %s', async motion => {
+    const spring = jest.spyOn(Animated, 'spring');
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(deck(motion, 0)); });
+    spring.mockClear();
+    await act(async () => tree.update(deck(motion, 3)));
+    expect(spring.mock.calls.length > 0).toBe(motion);
+    await act(async () => tree.unmount());
+  });
+  test.each([true, false])('a new answer fades in only when decorative motion is on: %s', async motion => {
+    const timing = jest.spyOn(Animated, 'timing');
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<UIContext.Provider value={{ language: 'en', colors: light, fonts: false, motion, haptics: false }}><Reveal><T>Answer</T></Reveal></UIContext.Provider>); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: motion ? 900 : 0 }));
+    await act(async () => tree.unmount());
+  });
 });

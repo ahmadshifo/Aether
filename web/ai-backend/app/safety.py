@@ -28,14 +28,14 @@ router = APIRouter(prefix="/api/v1", tags=["safety"])
 log = logging.getLogger("ai.safety")
 
 SETTINGS_TABLE = """CREATE TABLE IF NOT EXISTS user_settings (
-    user_id     CHAR(36)    NOT NULL PRIMARY KEY,
+    user_id     CHAR(36) CHARACTER SET ascii COLLATE ascii_bin    NOT NULL PRIMARY KEY,
     sos_number  VARCHAR(20) NULL,
     updated_at  DATETIME(3) NOT NULL,
     CONSTRAINT user_settings_user_fk FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 )"""
 SOS_TABLE = """CREATE TABLE IF NOT EXISTS sos_alerts (
     alert_id           CHAR(36)    NOT NULL PRIMARY KEY,
-    user_id            CHAR(36)    NOT NULL,
+    user_id            CHAR(36) CHARACTER SET ascii COLLATE ascii_bin    NOT NULL,
     session_id         CHAR(36)    NULL,
     created_at         DATETIME(3) NOT NULL,
     acknowledged_at    DATETIME(3) NULL,
@@ -45,7 +45,7 @@ SOS_TABLE = """CREATE TABLE IF NOT EXISTS sos_alerts (
 )"""
 CAMERA_TABLE = """CREATE TABLE IF NOT EXISTS camera_state (
     session_id  CHAR(36)    NOT NULL PRIMARY KEY,
-    user_id     CHAR(36)    NOT NULL,
+    user_id     CHAR(36) CHARACTER SET ascii COLLATE ascii_bin    NOT NULL,
     paused      BOOLEAN     NOT NULL DEFAULT FALSE,
     updated_at  DATETIME(3) NOT NULL,
     CONSTRAINT camera_state_user_fk FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
@@ -58,6 +58,7 @@ SOS_WINDOW = timedelta(hours=24)
 PHONE = re.compile(r"^\+?\d{3,15}$")
 
 
+# Creates the settings, SOS and camera tables at startup. Called by main.py.
 def init_safety_tables() -> None:
     """Creates the three tables on startup if they don't exist yet (never drops or changes data)."""
     with closing(_connect()) as conn, conn.cursor() as cur:
@@ -65,6 +66,7 @@ def init_safety_tables() -> None:
             cur.execute(statement)
 
 
+# Cleans a phone number for dialling. Used by save_settings.
 def clean_phone_number(value: str | None) -> str | None:
     """The number as it should be dialled ("+961 3-123 456" -> "+9613123456"), None for empty, or ApiError."""
     if value is None or not value.strip():
@@ -75,6 +77,7 @@ def clean_phone_number(value: str | None) -> str | None:
     return number
 
 
+# A UUID as text, or a 400 error. Used by the routes here.
 def _uuid(value: str, field: str) -> str:
     try:
         return str(uuid.UUID(str(value)))
@@ -82,6 +85,7 @@ def _uuid(value: str, field: str) -> str:
         raise ApiError(400, f"invalid_{field}", f"{field} must be a UUID.") from None
 
 
+# 403 if the session is another account's. Used by send_sos and set_camera.
 def _owned_session(cur, session_id: str, user_id: str) -> None:
     """Refuses a session that belongs to another account (an unknown session is allowed: it may not be registered yet)."""
     cur.execute("SELECT user_id FROM sessions WHERE session_id = %s", (session_id,))
@@ -92,10 +96,14 @@ def _owned_session(cur, session_id: str, user_id: str) -> None:
 
 # ---------- SOS number ----------
 
+# ---------- SOS phone number ----------
+
+# Body of PUT /settings (phone's emergency number).
 class SettingsBody(BaseModel):
     sos_number: str | None = None
 
 
+# The account's saved SOS number. Used by read_settings and send_sos.
 def get_sos_number(user_id: str) -> str | None:
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute("SELECT sos_number FROM user_settings WHERE user_id = %s", (user_id,))
@@ -103,12 +111,14 @@ def get_sos_number(user_id: str) -> str | None:
     return row["sos_number"] if row else None
 
 
+# GET /api/v1/settings: read by the phone.
 @router.get("/settings")
 def read_settings(user_id: str = Depends(signed_in_user_id)) -> dict:
     """This account's settings: for now only the SOS phone number (null when none is saved)."""
     return {"sos_number": get_sos_number(user_id)}
 
 
+# PUT /api/v1/settings: saved from the phone's settings.
 @router.put("/settings")
 def save_settings(body: SettingsBody, user_id: str = Depends(signed_in_user_id)) -> dict:
     """Saves (or clears, when empty) the SOS phone number the phone calls after an SOS."""
@@ -124,10 +134,14 @@ def save_settings(body: SettingsBody, user_id: str = Depends(signed_in_user_id))
 
 # ---------- SOS alerts ----------
 
+# ---------- SOS alerts ----------
+
+# Body of POST /sos sent by the phone after "I need help".
 class SosBody(BaseModel):
     session_id: str | None = None
 
 
+# A database row as the JSON the dashboard's SOS banner reads.
 def _alert(row: dict) -> dict:
     evidence = row["evidence_frame_ids"]
     return {"alert_id": row["alert_id"], "session_id": row["session_id"], "created_at": _iso(row["created_at"]),
@@ -135,6 +149,7 @@ def _alert(row: dict) -> dict:
             "evidence_frame_ids": json.loads(evidence) if isinstance(evidence, str) else list(evidence)}
 
 
+# Asks multimedia to keep the newest frames as evidence. Used by send_sos.
 def _keep_latest_frames(memory: MemoryClient, session_id: str) -> list[str]:
     """The newest camera frames of the session, kept so they survive the 2-minute memory. Never blocks the alert."""
     try:
@@ -148,6 +163,7 @@ def _keep_latest_frames(memory: MemoryClient, session_id: str) -> list[str]:
         return []
 
 
+# POST /api/v1/sos: the phone's SOS. Rings on every dashboard of the account.
 @router.post("/sos", status_code=201)
 def send_sos(body: SosBody, request: Request, user_id: str = Depends(signed_in_user_id)) -> dict:
     """The user asked for help by voice. Saves the alert with the latest frames and returns the number to call."""
@@ -167,6 +183,7 @@ def send_sos(body: SosBody, request: Request, user_id: str = Depends(signed_in_u
             "evidence_frame_ids": evidence}
 
 
+# GET /api/v1/sos: the dashboard's SOS banner polls this.
 @router.get("/sos")
 def list_sos(user_id: str = Depends(signed_in_user_id)) -> dict:
     """This account's SOS alerts from the last 24 hours, unacknowledged first, then newest first."""
@@ -180,6 +197,7 @@ def list_sos(user_id: str = Depends(signed_in_user_id)) -> dict:
     return {"alerts": [_alert(row) for row in rows]}
 
 
+# POST /api/v1/sos/{id}/ack: the dashboard's "I'm on it" button.
 @router.post("/sos/{alert_id}/ack")
 def acknowledge_sos(alert_id: str, user_id: str = Depends(signed_in_user_id)) -> dict:
     """A caregiver pressed "I'm on it": the alert stops ringing on every dashboard of this account."""
@@ -196,11 +214,15 @@ def acknowledge_sos(alert_id: str, user_id: str = Depends(signed_in_user_id)) ->
 
 # ---------- camera off / on ----------
 
+# ---------- camera off / on by voice ----------
+
+# Body of POST /camera sent by the phone.
 class CameraBody(BaseModel):
     session_id: str
     paused: bool
 
 
+# POST /api/v1/camera: the phone says the camera was turned off or on.
 @router.post("/streams/camera")
 def set_camera(body: CameraBody, user_id: str = Depends(signed_in_user_id)) -> dict:
     """The user said "camera off" or "camera on": remembered per session so the dashboard can say so."""
@@ -215,6 +237,7 @@ def set_camera(body: CameraBody, user_id: str = Depends(signed_in_user_id)) -> d
     return {"session_id": session_id, "paused": body.paused}
 
 
+# Used by alerts.py and streams.py to show "Camera paused by the user".
 def camera_paused(session_id: str) -> bool:
     """True when the user turned the camera off by voice in this session."""
     with closing(_connect()) as conn, conn.cursor() as cur:

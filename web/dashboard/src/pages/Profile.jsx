@@ -5,12 +5,16 @@ import { safetyClient } from '../services/safetyClient.js';
 import { DynamicButton, HoldToConfirm, Segmented } from '../components/ui/index.js';
 import { Avatar, Icon, PageHeader, formatDate } from '../components/ui.jsx';
 import { useQuestions } from '../components/useBackend.js';
+import { useLiveSessionId } from '../components/useLiveSessionId.js';
 import { assistantClient } from '../services/assistantClient.js';
 
 const THEMES = [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
 
 // The number the phone calls after the user says "I need help" or "SOS". A caregiver sets it here, because
 // typing a number on the phone is hard for a blind user.
+// ---------- SOS number card ----------
+
+// The card to save the number the phone calls after an SOS.
 function SosNumberCard() {
   const [number, setNumber] = useState('');
   const [saved, setSaved] = useState(null);
@@ -23,6 +27,7 @@ function SosNumberCard() {
       .catch((err) => { setError(err.message); setState('idle'); });
   }, []);
 
+  // Saves the number through safetyClient.
   async function submit(event) {
     event.preventDefault();
     setState('busy');
@@ -60,12 +65,16 @@ function SosNumberCard() {
   );
 }
 
+// ---------- page ----------
+
+// Profile page (/profile): name, theme, clear history, log out.
 export default function Profile({ user, onUserChange, onLogout, theme, onThemeChange }) {
   const [name, setName] = useState(user.name);
   const [save, setSave] = useState('idle'); // idle | busy | done
   const [error, setError] = useState('');
   const changed = name.trim() !== user.name;
   const history = useQuestions();
+  const liveId = useLiveSessionId();  // the phone's live session, or null when it isn't streaming
   const [cleared, setCleared] = useState(null); // number deleted by the last clear
   const [clearError, setClearError] = useState('');
   const [clearKey, setClearKey] = useState(0);
@@ -77,6 +86,7 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
     : cleared !== null ? `History cleared (${cleared} deleted).`
     : 'Nothing to clear: no questions saved in the last 24 hours.';
 
+  // Deletes all of this account's questions and answers.
   async function clearHistory() {
     setClearError('');
     try {
@@ -89,6 +99,7 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
     }
   }
 
+  // Saves a new display name.
   async function submit(event) {
     event.preventDefault();
     if (!changed || save === 'busy') return;
@@ -116,7 +127,10 @@ export default function Profile({ user, onUserChange, onLogout, theme, onThemeCh
             {`${user.email} · member since ${formatDate(user.created_at)}`}
           </p>
         </div>
-        <span className="pill pill-ok"><span className="dot" />Watching 1 session</span>
+        {/* The phone's real state, not a fixed label: "streaming" only while a session is live. */}
+        {liveId
+          ? <span className="pill pill-ok"><span className="dot" />Phone streaming</span>
+          : <span className="pill"><span className="dot" />Phone not streaming</span>}
       </section>
 
       <div className="grid grid-profile">

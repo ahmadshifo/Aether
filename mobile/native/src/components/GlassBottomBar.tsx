@@ -11,6 +11,7 @@ import { Mark, T, useUI } from './ui';
 const destinations = ['home', 'history', 'assistant', 'help', 'settings'] as const;
 type Destination = typeof destinations[number];
 
+// iPhone bottom bar (frosted glass) with the Start button. Used by Account.tsx.
 export function GlassBottomBar({ page, onNavigate, onStart }: {
   page: Page; onNavigate(page: Destination): void; onStart(): void;
 }) {

@@ -1,21 +1,30 @@
 // Adapted from mobile/frontend/src/authClient.ts at bb54dbd (the PWA, since removed).
+// The account the server returns.
 export type AuthUser = Readonly<{ user_id: string; email: string; name: string; created_at: string }>
 export type LoginInput = { email: string; password: string }
 export type SignupInput = LoginInput & { name: string }
+
+// The sign-in calls the app makes.
 export interface AuthClient {
   me(signal?: AbortSignal): Promise<AuthUser | null>
   login(input: LoginInput, signal?: AbortSignal): Promise<AuthUser>
   signup(input: SignupInput, signal?: AbortSignal): Promise<AuthUser>
   logout(signal?: AbortSignal): Promise<void>
 }
+
+// A sign-in error with its code.
 export class AuthError extends Error {
   readonly code: string
   readonly status: number
   readonly uncertain: boolean
+
+  // Keeps the code and HTTP status.
   constructor(code: string, status = 0, uncertain = false) {
     super(code); this.name = 'AuthError'; this.code = code; this.status = status; this.uncertain = uncertain
   }
 }
+
+// Checks the server's {user} reply.
 export function parseUser(data: unknown): AuthUser {
   const user = (data as { user?: Partial<AuthUser> } | null)?.user
   if (!user || typeof user.user_id !== 'string' || !/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(user.user_id)
@@ -23,7 +32,10 @@ export function parseUser(data: unknown): AuthUser {
     || typeof user.created_at !== 'string' || !Number.isFinite(Date.parse(user.created_at))) throw new AuthError('malformed')
   return Object.freeze({ user_id: user.user_id, email: user.email, name: user.name, created_at: user.created_at })
 }
+
+// Talks to /api/v1/auth on the laptop. Used by App.tsx.
 export function createAuthClient(origin: string, fetcher: typeof fetch = fetch, timeoutMs = 10_000): AuthClient {
+  // One auth request.
   async function call(path: string, body?: LoginInput | SignupInput, signal?: AbortSignal) {
     const request = new AbortController()
     const abort = () => request.abort()
@@ -62,6 +74,7 @@ export function createAuthClient(origin: string, fetcher: typeof fetch = fetch, 
 }
 
 // Python validates Unicode code points, not UTF-16 code units. Passwords stay exact.
+// Checks the sign-in form before sending. Used by AuthScreen.tsx.
 export function validateAuth(mode: 'login' | 'signup', input: SignupInput, confirmation: string) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.email.trim()) || [...input.email.trim()].length > 254) return 'invalid_email'
   if (mode === 'signup') {

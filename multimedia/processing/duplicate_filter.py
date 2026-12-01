@@ -13,6 +13,7 @@ import numpy as np
 from .image_utils import to_grayscale
 
 
+# The comparison result.
 @dataclass(frozen=True)
 class DuplicateResult:
     # No comparison is possible for the first frame after construction/reset.
@@ -22,11 +23,13 @@ class DuplicateResult:
     pixel_threshold: float
     is_duplicate: bool
 
+    # True when the frame is new enough to keep.
     @property
     def accepted(self) -> bool:
         return not self.is_duplicate
 
 
+# Checks an integer setting.
 def _validate_integer(value, name: str, maximum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, Integral):
         raise TypeError(f"{name} must be an integer between 0 and {maximum}.")
@@ -35,6 +38,7 @@ def _validate_integer(value, name: str, maximum: int) -> int:
     return int(value)
 
 
+# Checks the thresholds.
 def _validate_thresholds(hash_threshold, pixel_threshold) -> tuple[int, float]:
     hash_threshold = _validate_integer(hash_threshold, "hash_threshold", 64)
     if isinstance(pixel_threshold, bool) or not isinstance(pixel_threshold, Real):
@@ -48,6 +52,7 @@ def _validate_thresholds(hash_threshold, pixel_threshold) -> tuple[int, float]:
     return hash_threshold, pixel_threshold
 
 
+# The hash of a grey image.
 def _dhash_from_gray(gray: np.ndarray) -> int:
     small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
     differences = small[:, :-1] > small[:, 1:]
@@ -72,6 +77,7 @@ def hamming_distance(hash1: int, hash2: int) -> int:
     return (hash1 ^ hash2).bit_count()
 
 
+# Small grey copy for comparing.
 def _comparison_image(gray: np.ndarray) -> np.ndarray:
     return cv2.resize(gray, (128, 128), interpolation=cv2.INTER_AREA)
 
@@ -88,11 +94,13 @@ def calculate_pixel_difference(image1: np.ndarray, image2: np.ndarray) -> float:
     return float(cv2.absdiff(first, second).mean())
 
 
+# Prepares a frame for comparing.
 def _prepare(image: np.ndarray) -> tuple[int, np.ndarray]:
     gray = to_grayscale(image)
     return _dhash_from_gray(gray), _comparison_image(gray)
 
 
+# Compares two prepared frames.
 def _compare(first, second, hash_threshold: int, pixel_threshold: float) -> DuplicateResult:
     distance = hamming_distance(first[0], second[0])
     difference = float(cv2.absdiff(first[1], second[1]).mean())
@@ -112,11 +120,13 @@ def compare_frames(image1: np.ndarray, image2: np.ndarray,
     return _compare(_prepare(image1), _prepare(image2), hash_threshold, pixel_threshold)
 
 
+# True when two frames are near copies.
 def are_duplicates(image1: np.ndarray, image2: np.ndarray,
                    hash_threshold: int = 6, pixel_threshold: float = 12.0) -> bool:
     return compare_frames(image1, image2, hash_threshold, pixel_threshold).is_duplicate
 
 
+# Used by frame_selector.py to skip repeated views.
 class DuplicateFilter:
     """Compare against the last accepted frame, keeping only compact data.
 
@@ -124,10 +134,12 @@ class DuplicateFilter:
     leaves the reference intact. Reset before starting a new video/session.
     """
 
+    # Keeps the thresholds.
     def __init__(self, hash_threshold: int = 6, pixel_threshold: float = 12.0):
         self.hash_threshold, self.pixel_threshold = _validate_thresholds(hash_threshold, pixel_threshold)
         self._reference = None
 
+    # Checks a new frame against the last kept one.
     def check(self, image: np.ndarray) -> DuplicateResult:
         # Validate before changing any state, including the first frame.
         hash_threshold, pixel_threshold = _validate_thresholds(self.hash_threshold, self.pixel_threshold)
@@ -141,6 +153,7 @@ class DuplicateFilter:
             self._reference = current
         return result
 
+    # Forgets the last kept frame (new session).
     def reset(self):
         self._reference = None
 
@@ -154,6 +167,7 @@ class DuplicateFilter:
         self._reference = _prepare(image)
 
 
+# Command line: compare two images.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image-a", required=True)

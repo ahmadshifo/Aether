@@ -16,6 +16,7 @@ from .models import EMBEDDING_MODEL
 from .repository import FrameRepository
 
 
+# Saves, reads, searches and deletes a test frame to prove the database works.
 def run_smoke_test():
     settings = load_settings()
     session_a, session_b = uuid4(), uuid4()
@@ -83,6 +84,7 @@ def run_smoke_test():
     print("Database smoke test passed; no AI requests were made")
 
 
+# Command line entry.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", help="Read-only persistence check for one UUID")

@@ -1,6 +1,76 @@
 <!-- All members: tracks approved interface changes so an individual teammate never silently breaks compatibility. -->
 # Architecture Decision Log
 
+## 2026-11-29 - Spoken language detection and complete iPhone playback
+
+- Native microphone requests use `lang=auto`. Faster-whisper chooses among en/ar/fr
+  from language probabilities and transcribes in that language, without translation.
+  Explicit language requests retain their behavior. Response `lang` reports the
+  spoken language; interface and answer language remain the user's selection.
+- Keep multilingual small locally and increase beam size to 5. The current
+  Supertonic model produced complete English, French and Arabic paragraph samples,
+  including their final sentence, in the in-memory round-trip check. This is not
+  proof of perfect pronunciation or general recognition accuracy.
+- iOS playback uses AVAudioPlayer's completion delegate instead of treating
+  `isPlaying == false` as completion. Interruptions pause/resume only when the
+  system permits. One full-duplex engine survives microphone start/stop during
+  playback, avoiding audio-route changes after the first words. Cancellation and
+  backgrounding still release resources. Install a new iPhone development build.
+- Device recognition fallback still uses the selected interface language; cross-
+  language recognition requires the local server. Audio remains in RAM only.
+- Sources: [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+  [Apple playback completion](https://developer.apple.com/documentation/avfaudio/avaudioplayerdelegate/audioplayerdidfinishplaying(_:successfully:)).
+- Mobile changes require Hassan's review before merge. No multimedia changes.
+
+## 2026-11-28 - Proposed local OCR and live caregiver voice
+
+- PaddleOCR 3.7.0 and PaddlePaddle 3.3.1 use explicit PP-OCRv5 mobile detection
+  with English, Latin and Arabic recognizers. A low-scoring line makes the result
+  unclear; there is no generative completion. OCRResult keeps its existing fields
+  with additive status/confidence in contract 1.2.0. Gemini handles other vision.
+- Transport choice: reuse browser and react-native-webrtc peer connections for direct encrypted audio.
+  Reuse the authenticated backend for one-use WebSocket signaling tickets; it never receives audio.
+  This avoids public unauthenticated MediaMTX audio paths; LAN works without an extra relay.
+- The existing authorization boundary is the same signed-in Aether account on
+  dashboard and phone. No separate caregiver role/invitation system exists.
+  A different account cannot start/join/end calls. Run one backend worker.
+- Typed notes UI/endpoints/phone polling are retired. Historical DB rows remain.
+  The new caregiver_calls table stores account/name/session/start/end/reason only.
+  Ended call metadata expires after 24 hours on an hourly sweep; no audio or SDP is stored.
+- Chime and translated caregiver announcement precede playback. Phone users end
+  via the End live voice button or a voice command. Normal speech during a call
+  is ignored by the assistant; SOS and camera controls remain. New native builds
+  are required. Disconnect releases resources; the caregiver restarts deliberately.
+- TURN and cross-network ICE are not configured. Localhost/HTTPS is required for
+  browser mic access. HTTP ngrok does not relay WebRTC UDP audio or camera video.
+- Review multimedia changes with ahmadshifo and mobile changes with Hassan before merge.
+- Sources: [PaddleOCR installation](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/installation.en.md),
+  [multilingual models](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv5/PP-OCRv5_multi_languages.en.md).
+
+## 2026-11-27 - Proposed Docker storage and local multilingual voice
+
+- Branch `feat/local-docker-voice`; no merge to main until owner/device review.
+- MySQL 8.4 on loopback 3307 and official `rustfs/rustfs:1.0.7` on loopback 9000
+  use named volumes. Private bucket initialization refuses existing bucket policies.
+  Credentials stay in root .env; old native data is preserved and migration is manual.
+- Replace cloud speech with pinned Supertonic 1.3.1 (Supertonic 3 weights) and
+  faster-whisper 1.2.1, multilingual small/int8 CPU. The small model favors Arabic
+  accuracy over tiny/base latency. Separate workers permit recognition during TTS.
+- Add `/api/v1/voice/tts`, `/stt`, `/health`; use snake_case, en/ar/fr and standard
+  errors. `/synthesize` stays as a deprecated dashboard alias, now MIME-correct WAV.
+  The old `/transcribe` placeholder was never implemented; new clients use `/stt`.
+- Audio stays in RAM on phone and server. Only model weights persist. Native
+  AetherAudio requires fresh iOS/Android builds. Active sessions prefer local voice;
+  missing/unreachable/busy services show device fallback. Wake and pre-login safety
+  speech remain on-device. Existing command/haptic controller behavior is retained.
+- Supertonic upstream is archived; code is MIT, weights OpenRAIL-M. Team review
+  must assess the pinned dependency and license before distribution.
+- Gemini vision is unchanged. `multimedia/` edits need ahmadshifo's approval and
+  `mobile/` edits need Hassan's. Neither approval is implied by this branch.
+- Sources: [RustFS Docker](https://docs.rustfs.com/en/installation/container/docker),
+  [Supertonic Python](https://github.com/supertone-oss-archive/supertonic-py),
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+
 ## v1.0 - 2026-10-27
 
 - Three independent owners: Mobile (1), Web and AI (2), Multimedia (3).
@@ -97,8 +167,7 @@ Record the date, owner, affected services, reason, and approved new contract ver
   still saved.
 - Search vectors stay off: the `frames` table only accepts OpenAI's `text-embedding-3-small`. Frames without a
   vector are now saved instead of failing the pipeline. A free embedding model needs a schema change (Member 3).
-- `MULTIMEDIA_OCR=off` turns text reading off while keeping the Mistral key (its free plan allows 0 OCR requests,
-  and a failed OCR request stopped periodic frames from being saved). A free local OCR is planned.
+- Historical OCR quota problems led to the `MULTIMEDIA_OCR=off` switch. This was superseded by the local PaddleOCR integration on 2026-11-28; no OCR key is needed.
 - Affected: multimedia only, no API or database change. Needs ahmadshifo's approval.
 
 ## 2026-11-19 - Where am I, Ask my history (Member 2)
@@ -113,3 +182,194 @@ Record the date, owner, affected services, reason, and approved new contract ver
   its questions and answers plus the captions, objects and read text of saved frames (Member 3's existing
   `GET /api/v1/frames` timeline). Gemini gets this as text only and must answer only from it; the frames it
   names become the answer's evidence (`web/ai-backend/app/history_answer.py`). No API or database change.
+
+## 2026-11-30 - Android microphone start fix and faster camera start (Member 2)
+
+- On the Galaxy A53 the local voice never heard a question: `AetherAudio.startCapture` was rejected with
+  "Unknown type: class kotlin.concurrent.ThreadsKt$thread$thread$1". The Kotlin function returned the
+  microphone Thread object, which Expo cannot send back to JavaScript. It now returns nothing (`Unit`); the
+  recording itself is unchanged (`mobile/native/modules/aether-audio/android/.../AetherAudioModule.kt`).
+- The Android microphone now records with `VOICE_RECOGNITION` instead of `VOICE_COMMUNICATION`. On the A53,
+  outside a phone call, `VOICE_COMMUNICATION` peaked around 0.002 RMS while speech detection starts at 0.015,
+  so questions were never detected. The acoustic echo canceller is still attached.
+- Speech detection (`mobile/native/src/voice/pcm.ts`) now adapts to the room: it learns the background level
+  and counts sound 3x above it as speech, between 0.004 and the old fixed 0.015. Quiet microphones (A53
+  speech about 0.006-0.0075) are heard; loud ones behave as before. Covered by `tests/pcm.test.mjs`.
+- The local voice service (`mobile/voice-service/app/speech_provider.py`) now lets a second request wait up
+  to `VOICE_WAIT_SECONDS` (20) instead of answering 429 at once; that 429 made the phone switch to its own
+  voice ("Local voice is unavailable").
+- Listening for questions now uses the phone's own speech recognition on iPhone and Android
+  (`expo-speech-recognition`), chosen by Mhmd for speed and reliability; speaking still uses the local voice
+  model. Local capture + local speech-to-text remain only for talking over an answer (barge-in), where system
+  dictation could stop playback. Privacy note: the phone's recognizer may send audio to Apple/Google unless
+  offline language packs are installed; nothing is stored by Aether (`mobile/native/src/voice/localVoice.ts`).
+- Camera start on Android was slow because the ARCore camera asked Play Services whether ARCore is
+  supported (up to 2.5 s) on every start, then waited up to 5 s for a first frame before falling back.
+  The ARCore check now runs once when the app starts and the answer is reused; a missing first frame
+  falls back to the ordinary camera after 2 s. The 5 s frozen-camera check is unchanged and obstacle
+  warnings stay on by default (`modules/aether-depth/android/.../AetherDepthModule.kt`, `ArDepthCapturer.java`).
+- Needs a new Android build. iOS is not affected. No API or database change.
+- Affects Member 1's app: needs Hassan's approval.
+
+## 2026-11-30 - Caregiver call fails before joining on Android (Member 2)
+
+- The phone ended every caregiver call after about 11 s with "Live voice unavailable", before `/join`.
+  Cause: the 0.2 s call chime (6,400 bytes) was shorter than Android's streaming buffer (at least 8,192
+  bytes); a streamed AudioTrack only starts once its buffer is full, so the chime never played, its 8.2 s
+  playback timeout threw, and that error aborted the call.
+- `liveChime()` now plays 0.2 s of tone plus 0.4 s of silence and never lets a chime failure cancel the call
+  (`mobile/native/src/voice/liveVoice.ts`, test `tests/liveChime.native.test.tsx`). The Android player also
+  pads any sound shorter than its buffer with silence (`AetherAudioModule.kt`, needs a new Android build).
+- Affects Member 1's app: needs Hassan's approval. No API or database change.
+
+## 2026-11-30 - README files rewritten (Member 2)
+
+- Root `README.md` now describes the project, its features, safety rules, architecture, team, tech stack,
+  setup steps, tests and common problems; `docs/SETUP.md` stays the full guide.
+- Rewrote `web/README.md`, `tests/README.md`, and the outdated `mobile/README.md`,
+  `mobile/native/README.md` and `mobile/streaming/README.md` (they still described Azure voice, "visual AI
+  pending" and https-only stream addresses). `multimedia/` READMEs were not touched.
+- Documentation only, no code, API or database change. The `mobile/` READMEs need Hassan's approval.
+
+## 2026-11-30 - Two-way caregiver call, private video, clearer warnings, spoken language (Member 2)
+
+- Caregiver call is now two-way: the phone adds its microphone to the dashboard's WebRTC call
+  (`mobile/native/src/voice/liveVoice.ts`) and the dashboard plays it (`web/dashboard/src/services/liveVoiceClient.js`).
+  Audio still goes directly phone <-> browser; the backend WebSocket only passes the set-up messages.
+- Video is private to its account: MediaMTX now asks the AI backend before every publish/watch
+  (`authMethod: http` in `mobile/streaming/mediamtx.yml`, `web/ai-backend/app/media.py`). The phone and dashboard
+  send a 60-second key (`POST /api/v1/media/token`) as `Authorization: Bearer`. The multimedia service still reads
+  over RTSP from 127.0.0.1 without a key. The dashboard no longer forwards MediaMTX's `/v3` stream list.
+  New endpoints, contract amendment still to add to `shared/contracts/api-v1.yaml`.
+- `npm start` restarts MediaMTX when the laptop's Wi-Fi address changes (a stale address broke every stream).
+- Obstacle warnings say what and where: `POST /api/v1/obstacle` (`web/ai-backend/app/obstacle.py`) names the
+  thing with Gemini from one face-blurred picture ("Careful: a closed door straight ahead, about 80 centimeters
+  away."); the phone says the distance alone if the AI takes over 2.5 s. Nothing is saved; never says "safe".
+- Questions are asked and answered in the language spoken: Arabic script -> Arabic; Android 14+ language switching
+  (en/ar/fr) when the phone's recognizer supports it (`mobile/native/src/voice/spokenLanguage.ts`, `recognition.ts`).
+- Quiet "speech-timeout" errors and silent ends no longer count as failures, so listening is not paused after
+  one answer (`mobile/native/src/session/controller.ts`).
+- Affects Member 1's app and streaming config: needs Hassan's approval. No database change.
+
+## 2026-11-30 - iPhone hears Arabic in English mode; Gemini backup request (Member 2)
+
+- iPhone questions now go to the laptop's speech model (`stt?lang=auto`), which detects English, Arabic or French
+  itself; Apple's recognizer listens in one language only, so Arabic in English mode came out as wrong English words.
+  If the laptop voice is unreachable the phone recognizer takes over (and is used for the next minute).
+  Android keeps its own recognizer. About 1 s slower per question on iPhone (`mobile/native/src/voice/localVoice.ts`).
+- A Gemini reply slower than 3.5 s gets one backup copy of the request; the first answer wins
+  (`GEMINI_HEDGE_SECONDS`, `web/ai-backend/app/vision_provider.py`). Slow answers use one extra request of quota.
+- iPhone part affects Member 1's app: needs Hassan's approval and a check on a real iPhone.
+
+## 2026-11-30 - Every camera question gets the measured distance (Member 2)
+
+- The phone now sends its depth snapshot (centre distance + small picture) with every camera question, not only
+  "what's in front of me?" (`mobile/native/src/session/controller.ts`). Before, "where are my keys?" or "is there a
+  chair?" never had a distance, so the answer could not say how far.
+- The backend adds the measured picture to every question about the current view (`web/ai-backend/app/depth.py`
+  `measured_picture`); questions about the past and distance questions are unchanged. Faces are blurred before it
+  leaves the laptop. Gemini still never guesses a distance: it gives the measured one only for the object at the
+  exact centre of the picture.
+- Phones without a depth reading (iPhones without LiDAR, Androids without ARCore depth) ask exactly as before.
+- Affects Member 1's app: needs Hassan's approval and a check on the Galaxy A53 and an iPhone Pro.
+
+## 2026-12-01 - Cleaner dashboard; card deck, defaults and full clear on the phone (Member 2)
+
+- Dashboard: System status and Overview no longer show team members, ports or "MediaMTX"; the "Print answer slip"
+  on Overview is removed (`ReceiptPrinter.jsx` deleted). Live camera and video errors use plain words.
+- Phone Home: the quick questions are one fanned, stacked deck on every phone (`components/QuestionDeck.tsx`,
+  `screens/questionDeckLayout.ts`). Before, it needed 390 dp, so a Samsung A53 (384 dp) got a plain scrolling row.
+  The chosen card lifts and turns dark; it animates only with decorative motion on.
+- "Hey Aether" and vibration are on from the first launch. Older installs that saved both off are turned on once
+  (`defaults: 2` in the saved preferences); after that the user's choice is kept.
+- Bug fix: Clear history in Settings only cleared the phone, so the questions stayed on the server and came back.
+  It now clears the account on the server and the phone, like the History page.
+- Not covered by any clear: saved camera frames (Visual memory). They are deleted after 24 hours; a "delete my
+  frames" action needs a delete endpoint in multimedia (ahmadshifo's approval).
+- Phone parts affect Member 1's app: need Hassan's approval and a check on the Galaxy A53 and an iPhone.
+
+## 2026-12-01 - Readability pass: a short comment over every function (Member 2)
+
+- Asked by Mhmd: every function and class in `web/`, `mobile/` (app, voice service, native modules) and
+  `multimedia/` (api, database, processing, OCR service) now has a one-line comment above it saying what it does
+  and where it is used, and files are split into parts with `# ---------- part ----------` lines.
+- Comments and blank lines only: no code changed. All tests still pass (backend, multimedia 879, phone 198 + 122),
+  phone tsc and lint clean, dashboard builds.
+- Not commented: test files (their test names already say what they check) and one-off helper scripts.
+- Touches Member 1's and Member 3's code: needs Hassan's and ahmadshifo's approval.
+
+## 2026-12-01 - Fix: camera on but the assistant "can't see anything" (Member 2, multimedia change)
+
+- Cause: the live reader (`multimedia/processing/video_capture.py`, PyAV) joins the phone's VP8 stream between
+  key frames. Those first packets can't be decoded, PyAV raised `InvalidDataError` on the first one, the reader
+  process died and reconnected, again and again (MediaMTX logs: RTSP read sessions of 1-2 s). No fresh picture
+  reached memory, so `/ask` waited ~10 s and answered "I can't see anything from your camera yet".
+- Fix: packets that can't be decoded yet are skipped until the next key frame (MediaMTX requests one from the
+  phone every few seconds), still bounded by the existing `read_timeout_seconds` deadline.
+- Test: `tests/test_video_capture.py` builds a real VP8 file that starts mid-stream; it failed before the fix
+  and passes now. All 880 multimedia tests pass.
+- Multimedia code (Member 3): needs ahmadshifo's approval.
+
+## 2026-12-01 - Phone UI: black-and-white Mono design on Home, Assistant and History (Member 2)
+
+- Built from the approved Option B Mono canvas (the newer mockups were not attached): Home hero card puts the face
+  beside the line and Start; the latest answer is one row (question, answer, time). History cards show a
+  TIME · LANG label, a not-sure tag, a bold question and the answer in a tinted box (amber when unsure).
+  The Assistant status card shows the face next to the Assistant title while a session runs.
+- Bottom bars unchanged: Android keeps ClassicBottomBar with the raised face; iPhone keeps GlassBottomBar with
+  the face inside, its fallback and Reduce Transparency support. Web dashboard untouched.
+- Presentation only; uses the existing theme tokens (light and dark) and handlers. Needs Hassan's approval.
+
+## 2026-12-01 - Fix: live reader killed while still starting (Member 2, multimedia change)
+
+- Found while testing on the A53: the live reader kept reconnecting every 3-4 s, so no fresh picture reached
+  memory and camera questions answered "I can't see anything". The 5 s `LIVE_OPEN_TIMEOUT_SECONDS` covered
+  starting a new Python process (spawn imports PyAV/OpenCV) plus the RTSP open; measured 3.9-5+ s on Windows,
+  so the reader was killed at 5.0 s in a loop.
+- Raised to 20 s (code default, `.env.example`, local `api/.env`); the 10 s read deadline still catches a dead
+  stream. Test added. After the change the reader stayed connected and frames were saved. 881 tests pass.
+- Also fixed on the dashboard (Member 2): Today card error (`safetyClient.summary` deleted by mistake in 1d4fcc2),
+  "MIC ON" shown with no phone, Profile's hardcoded "Watching 1 session".
+- Multimedia code (Member 3): needs ahmadshifo's approval.
+
+## 2026-12-01 - Spoken answers too quiet (Member 2; Android part needs Hassan)
+
+- The laptop voice's WAVs peak at only -10 to -12 dBFS. The backend voice proxy (`web/ai-backend/app/voice.py`,
+  `louder()`) now turns tts/synthesize WAVs up to a -1 dBFS peak (at most 4x, so near-silence stays quiet):
+  about 11 dB louder. Test: `tests/test_voice_loudness.py`.
+- Second cause, not changed: Android plays answers with USAGE_VOICE_COMMUNICATION, i.e. the phone's CALL volume
+  (on the A53 the call volume on the loudspeaker was 1/15 while media was 9/15). Proposed for Hassan:
+  `AetherAudioModule.kt` play() -> USAGE_ASSISTANT (media volume, loudspeaker), then a new APK build.
+  Until then: press volume-up while an answer is playing to raise the call volume.
+
+## 2026-12-01 - Android: louder answers and smoother camera (Member 2, approved by Hassan)
+
+- `modules/aether-audio/.../AetherAudioModule.kt`: answers play with USAGE_ASSISTANT (media volume, loudspeaker)
+  instead of USAGE_VOICE_COMMUNICATION (call volume, 1/15 on the A53 loudspeaker). Caregiver calls unchanged.
+- `modules/aether-depth/.../ArDepthCapturer.java`: the ARCore camera loop waited 66 ms between frames, capping
+  video at about 15 fps (13 measured), which looked laggy. Now 33 ms (FRAME_INTERVAL_MS), so up to 30 fps.
+  Depth still sampled every 100 ms. Both need a new APK build.
+
+## 2026-12-01 - Phone: question and answer text not shown on the Assistant screen (Member 2, Mhmd's request)
+
+- The Assistant screen no longer writes the question or the answer (the bottom answer panel and the text in the
+  details sheet are removed). Answers are still spoken, can be replayed from the details sheet, and stay in History.
+- JavaScript only (no new build). Affects Member 1's app: Hassan's approval.
+
+## 2026-12-01 - Android questions use the laptop Whisper model too (Member 2, Mhmd's request)
+
+- `mobile/native/src/voice/localVoice.ts`: questions on Android now go to the laptop speech model
+  (`/api/v1/voice/stt?lang=auto`, Whisper) like on iPhone, instead of the phone's recognizer. Whisper detects
+  English, Arabic or French by itself. If the laptop voice is unreachable, the phone recognizer still takes over
+  with the notice. Trade-off: about 6 s per sentence on this laptop (measured), slower than the phone recognizer.
+- JavaScript only. Affects Member 1's app: Hassan's approval.
+
+## 2026-12-01 - Removed unused settings (Member 2; multimedia part needs ahmadshifo)
+
+- AI backend (`.env.example` and local `.env`): removed `OPENAI_API_KEY`, `OPENAI_VISION_MODEL` and
+  `OCR_DEFAULT_LANGUAGE`; the backend never read them (answers use Gemini only). The comment now says
+  `AI_PROVIDER` is gemini.
+- Multimedia (`api/.env.example`, local `api/.env`, `tests/test_setup.py`): removed `MULTIMEDIA_API_HOST` and
+  `MULTIMEDIA_API_PORT`; nothing read them (`api/settings.py` reads `API_HOST`/`API_PORT`).
+- Kept on purpose: multimedia's OpenAI settings. Its embedding model (`text-embedding-3-small`, not a chat
+  model) is the only way to turn on search by meaning; empty key = off, as today.

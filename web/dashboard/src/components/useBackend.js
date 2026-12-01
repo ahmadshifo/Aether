@@ -7,11 +7,13 @@ import { assistantClient } from '../services/assistantClient.js';
 const STATUS_EVERY_MS = 15000;
 const UNKNOWN = { streaming: 'connecting', multimedia: 'connecting', ai: 'connecting' };
 
+// Service health + the live session from GET /api/v1/status, refreshed every few seconds. Used by Overview and System status.
 export function useStatus() {
   const [state, setState] = useState({ status: UNKNOWN, details: {}, liveSession: null, loaded: false, error: null, checking: true });
   const timer = useRef(0);
   const alive = useRef(true);
 
+  // Fetches the status once.
   const check = useCallback(async () => {
     window.clearTimeout(timer.current);
     setState((current) => ({ ...current, checking: true }));
@@ -40,8 +42,11 @@ export function useStatus() {
   return { ...state, check };
 }
 
+// The account's questions and answers from GET /api/v1/questions. Used by Overview, AI history and Profile.
 export function useQuestions() {
   const [state, setState] = useState({ questions: [], loading: true, error: null });
+
+  // Loads (or reloads) the list.
   const reload = useCallback(async () => {
     setState((current) => ({ ...current, loading: true, error: null }));
     try {
@@ -64,6 +69,7 @@ export function useQuestions() {
 }
 
 // The account's saved frames (newest first) from the multimedia service.
+// Recent saved frames for Overview's "Recently remembered".
 export function useRecentFrames() {
   const [state, setState] = useState({ frames: [], loading: true, error: null });
   useEffect(() => {

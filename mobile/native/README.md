@@ -1,33 +1,101 @@
-# Aether native app
+# Aether phone app
 
-Latest setup: [Local team stack with RustFS](TEAM-SETUP.md) (2026-11-08), following [History and streaming recovery](HISTORY-STREAMING.md) and [French and the first-use safety notice](FRENCH-ONBOARDING.md). The mobile integration is implemented; a backend cursor precision bug still blocks complete History pagination. Visual AI and French backend answers also remain pending.
+The Aether app for **Android and iPhone**, built with React Native and Expo SDK 58
+(development build) in TypeScript. It is made for blind and visually impaired
+users: the main actions work by voice, the screens are labelled for TalkBack and
+VoiceOver, and it speaks English, Arabic (Lebanese) and French, with right-to-left
+layout for Arabic.
 
-Expo/React Native application with EN/AR/FR, light/dark themes, a glass navigation bar, foreground wake phrase, camera streaming and device speech.
+## What the user can do
 
-**Accounts, stream sessions and server History use the team's real MySQL-backed backend.** Display names can be edited in Settings. Questions go to the shared answer API; the app speaks and saves validated server responses. The current endpoint returns an uncertain placeholder rather than a grounded visual answer.
+- **Ask about what is in front of them**: "What's in front of me?", "What does this
+  say?", "Where are my keys?". The camera streams live to the laptop, and the
+  answer is spoken aloud.
+- **Hear the distance** to the thing ahead (Android with ARCore depth, iPhone with LiDAR).
+- **"Hey Aether"** wake word, so no button press is needed.
+- **Repeat** the last answer, **speak slower / faster**, ask the time, date,
+  battery or internet state.
+- **SOS**: "Help me" / "SOS" / "ساعدني" alerts the dashboard and calls the
+  emergency contact, after a 5 s window to cancel. The flashlight flashes during the alarm.
+- **Camera off / on** by voice.
+- **History** of questions and answers, saved on the server for the user's account.
+- **Hear the caregiver live** when they press *Start talking* on the dashboard.
+- Spoken **battery and connection warnings**, haptic buzzes, and a light or dark theme.
 
-## Run the current integration
+## Screens
 
-From the repository root:
+| Screen | File |
+| --- | --- |
+| Sign in / create account | `src/screens/AuthScreen.tsx` |
+| Assistant (camera + talk) | `src/screens/AssistantScreen.tsx` |
+| History | `src/screens/HistoryScreen.tsx` |
+| Connection (server addresses) | `src/screens/ConnectionScreen.tsx` |
+| Account and settings | `src/screens/Account.tsx` |
+| Help ("What can I ask?") | `src/screens/HelpScreen.tsx` |
+
+Other folders in `src/`: `voice/` (listening, speaking, wake word, commands, live
+call), `streaming/` (WebRTC WHIP publishing and reconnects), `auth/`, `session/`,
+`i18n/` (EN/AR/FR text), `platform/`, `storage/`, `theme/`, `components/`.
+
+Native modules in `modules/` (Kotlin for Android, Swift/Objective-C for iPhone):
+
+| Module | Job |
+| --- | --- |
+| `aether-audio` | Microphone capture and audio playback in memory, speaker routing for live calls |
+| `aether-depth` | Depth from ARCore (Android) or LiDAR (iPhone) for distance answers |
+| `aether-torch` | Flashlight for the SOS alarm |
+
+## Install it on a phone
+
+Expo Go **cannot** run this app (it needs WebRTC and the native modules above).
+Install a development build:
+
+**Android**, from Windows, with USB debugging on and the phone plugged in (from
+this folder, while `npm start` is running at the repository root):
 
 ```powershell
-npm.cmd --prefix mobile/native run start:team
+$env:AETHER_LAN_HOST = 'any'
+npx.cmd expo run:android --device --no-bundler
 ```
 
-This starts the local MySQL 8.4 instance, RustFS image storage, shared account backend, multimedia API/retention worker, MediaMTX, dashboard, voice scaffold and Metro. Open the installed development build on the same Wi-Fi, save the backend/media addresses printed by the launcher and create a real account once. The same account works with the teammate dashboard at http://127.0.0.1:5174. No database or RustFS credentials belong on the phone.
+**iPhone**: build the IPA with the GitHub workflow *iPhone development IPA for
+sideloading*, then install it with Sideloadly.
 
-See [TEAM-INTEGRATION.md](TEAM-INTEGRATION.md) for installed components, validation, configuration, teammate action items and exact API/media contracts. [INSTALL.md](INSTALL.md) contains earlier device-build instructions; use this page's launcher for current services. No native dependency changed in the integration, so an existing compatible development build can reload the JavaScript.
+After a change to native code (anything in `modules/`, `app.config.js` or a native
+package), the app must be built and installed again. JavaScript changes arrive
+from Metro by themselves.
 
-## Implemented and pending
+Full steps, including Android Studio setup and the iPhone signing steps:
+[docs/SETUP.md, step 5](../../docs/SETUP.md#5-new-phone-build-and-connection).
 
-- MySQL-backed signup/login/logout/profile, account-linked stream registration and fail-closed account ownership.
-- Device STT/TTS, spoken greeting, optional vibration, large camera view, one Stop control, speech replay, EN/AR/FR and RTL. First-use safety notice with voice and a Help replay option.
-- Video-only WHIP publishing to MediaMTX, a short disconnect grace period, three bounded reconnection attempts and manual Retry stream. A connected transport and a registered session are separate states.
-- MySQL History refresh, pagination controls, offline cache and explicit account-wide server clearing. Up to 50 answers from the last 24 hours are cached per account/server in AsyncStorage; online pages can exceed 50. Individual removal affects only the local copy. The current backend loses timestamp precision in cursors; see the linked report before treating pagination as complete.
-- Full-answer JSON client with cancellation, response correlation, uncertainty/evidence metadata and truthful errors. No canned-answer generator or alternative account server remains in the active app.
+## Connect to the laptop
 
-Native WebRTC lacks a supported question-time snapshot API in this adapter, so text History can exist without a photo. Expo Go provides a development preview with typed API input, but speech recognition and WebRTC require the installed development build.
+1. Phone and laptop on the same Wi-Fi.
+2. On the development launcher, open `http://LAPTOP_IP:8083` (Metro).
+3. In **Connection**, set the server to `http://LAPTOP_IP:8002` and the media to
+   `http://LAPTOP_IP:8889`, and allow private LAN.
+4. Create an account or sign in. The same account works on the dashboard.
 
-## Verification
+No passwords, database details or API keys are stored in the app.
 
-See [TEAM-SETUP.md](TEAM-SETUP.md) for current setup checks and the teammate handoff. Earlier iPhone checks covered accounts, greeting, H.264 publishing, Stop, glass navigation and the safety notice. History refresh, local removal/Undo and cancelling account clearing were also user-confirmed. Automatic recovery after a controlled connection loss, sustained stream quality and the unfinished visual-answer pipeline remain open.
+## Develop and test
+
+From this folder:
+
+```powershell
+npm.cmd ci
+npm.cmd run start:dev
+```
+
+```powershell
+npm.cmd run typecheck; npm.cmd run lint; npm.cmd test; npm.cmd run test:ui
+```
+
+`npm test` runs the logic tests (Node), and `npm run test:ui` runs the screen tests (Jest).
+
+## More notes
+
+- [TEAM-SETUP.md](TEAM-SETUP.md): older local team stack (the root `npm start` replaces it)
+- [INSTALL.md](INSTALL.md): older device-build notes
+- [ANDROID-DEPTH.md](ANDROID-DEPTH.md): turning on distance warnings on Android
+- [COMPATIBILITY.md](COMPATIBILITY.md): Expo and React Native version checks

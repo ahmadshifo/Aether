@@ -68,6 +68,8 @@ export const nativeCopy = {
     emptyConnection: 'اضبط عناوين الحاسوب قبل تسجيل الدخول.',
   },
 };
+
+// All screen texts for a language. Used by every screen.
 export function copies(language: Language) {
   const n = { ...(language === 'fr' ? frNative : nativeCopy[language]), ...(language === 'fr' ? frTeam : teamCopy[language]),
     server_language_unavailable: language === 'fr' ? 'Ce serveur ne prend pas encore en charge les questions en français. Choisissez explicitement une autre langue ou attendez sa mise à jour.' : language === 'ar' ? 'لا يدعم هذا الخادم لغة السؤال بعد. اختر لغة أخرى أو انتظر تحديثه.' : 'This server does not support the question language yet. Choose another language or wait for its update.' };

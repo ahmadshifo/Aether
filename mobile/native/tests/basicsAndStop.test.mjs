@@ -1,7 +1,7 @@
-// "Stop" while the phone talks, and the basics it answers by itself (time, date, battery, connection).
+// Speech interruption boundaries and basic answers (time, date, battery, connection).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectCommand, heardStop, isOwnVoice } from '../src/voice/commands.ts';
+import { detectCommand, isStopPhrase, isOwnVoice } from '../src/voice/commands.ts';
 import { batteryAnswer, connectionAnswer, dateAnswer, placeAnswer, timeAnswer } from '../src/voice/basics.ts';
 import { SessionController } from '../src/session/controller.ts';
 
@@ -9,12 +9,12 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-test('stop counts only as a short phrase that is not part of what is being read', () => {
-  for (const [heard, reading] of [['Stop', 'A red mug.'], ['stop talking', 'A door.'], ['وقف', 'باب'], ['arrête', 'Une porte.'], ['OK stop', 'A chair.']]) {
-    assert.equal(heardStop(heard, reading), true, heard);
+test('former Stop phrases are distinguished from camera commands and real questions', () => {
+  for (const heard of ['Stop', 'stop talking', 'وقف', 'arrête', 'OK stop']) {
+    assert.equal(isStopPhrase(heard), true, heard);
   }
-  for (const [heard, reading] of [['stop', 'There is a stop sign ahead.'], ['A red mug on your', 'A red mug on your right.'], ['stop the car please now', 'x']]) {
-    assert.equal(heardStop(heard, reading), false, heard);
+  for (const heard of ['What does the stop sign say?', 'stop the camera', 'A red mug on your right', 'stop the car please now']) {
+    assert.equal(isStopPhrase(heard), false, heard);
   }
 });
 
@@ -64,7 +64,7 @@ function harness(overrides = {}) {
   return { controller, spoken, asked, events, listening, stopped: () => stopped };
 }
 
-test('saying stop while an answer is read stops it and goes back to listening', async () => {
+test('spoken Stop and cancel aliases never interrupt an answer; the Stop speech button still works', async () => {
   const h = harness();
   await h.controller.start('en'); await h.listening();
   h.events.at(-1).result('What is in front of me', true);
@@ -74,10 +74,16 @@ test('saying stop while an answer is read stops it and goes back to listening', 
   stopListener.result('A closed door straight', false);  // the phone hearing itself: ignored
   await settle();
   assert.equal(h.controller.getSnapshot().phase, 'speaking');
-  stopListener.result('stop', true);
-  await h.listening();
-  assert.equal(h.controller.getSnapshot().phase, 'listening');
-  assert.ok(h.stopped() > 0);
+  const stoppedBefore = h.stopped();
+  for (const heard of ['Stop', 'stop talking', 'stop please', 'OK stop', 'be quiet', 'cancel', 'وقف', 'أوقف', 'توقف', 'خلص', 'إلغاء', 'arrête', 'tais toi', 'ça suffit', 'annule']) {
+    stopListener.result(heard, true);
+    await settle();
+    assert.equal(h.controller.getSnapshot().phase, 'speaking', heard);
+    assert.equal(h.stopped(), stoppedBefore, heard);
+  }
+  h.controller.stopPlayback(); await settle();
+  assert.equal(h.controller.getSnapshot().phase, 'paused');
+  assert.ok(h.stopped() > stoppedBefore);
   h.controller.stop();
 });
 
@@ -117,21 +123,31 @@ test('speed changes are said, the limit is said, and buzzes mark listening and a
   h.controller.stop();
 });
 
-test('the battery is sent to the dashboard when it changes, and caregiver notes are read aloud once', async () => {
-  const reports = [], read = [];
-  let battery, notes = [{ note_id: 'n1', text: 'Dinner is ready.' }];
-  const h = harness({
-    watchBattery: listener => { battery = listener; return () => {}; },
-    reportBattery: async (id, level, charging) => { reports.push([Math.round(level), charging]); },
-    pendingNotes: async () => notes,
-    noteRead: async id => { read.push(id); notes = notes.filter(note => note.note_id !== id); },
-  });
-  await h.controller.start('en'); await h.listening();
-  battery(0.64, false); battery(0.641, false); battery(0.64, true);
-  assert.deepEqual(reports, [[64, false], [64, true]]);  // same whole percent: not sent again
-  await h.listening(); await h.listening();
-  assert.equal(h.spoken.filter(text => text === 'Message from your caregiver: Dinner is ready.').length, 1);
-  assert.deepEqual(read, ['n1']);
+test('caregiver audio owns the microphone until hangup; battery and camera stay active', async () => {
+  const reports=[];let battery;
+  const h=harness({watchBattery: fn => {battery=fn;return () => {};},reportBattery: async (id,level,charging) => reports.push([Math.round(level),charging])});
+  await h.controller.start('en');await h.listening();
+  const count=h.events.length;
+  assert.equal(await h.controller.beginLiveVoice(async () => {}),true);
+  assert.equal(h.controller.getSnapshot().phase,'paused');
+  assert.equal(h.controller.getSnapshot().active,true);
+  assert.equal(h.controller.getSnapshot().camera,true);
+  h.controller.resume();await settle();
+  assert.equal(h.events.length,count);
+  battery(.64,false);battery(.641,false);battery(.64,true);
+  assert.deepEqual(reports,[[64,false],[64,true]]);
+  h.events.at(-1).result('What is in front of me',true);await settle();
+  assert.equal(h.asked.length,0);
+  let ended=false;
+  h.controller.liveHangup=() => {ended=true;};
+  h.controller.endLiveVoice();await settle();
+  assert.equal(ended,true);
+  assert.equal(h.controller.getSnapshot().liveCall,true);
+  assert.equal(h.events.length,count); // wait for WebRTC audio cleanup before recognition
+  h.controller.finishLiveVoice();await settle();
+  assert.equal(h.controller.getSnapshot().liveCall,false);
+  assert.equal(h.controller.getSnapshot().phase,'listening');
+  assert.equal(h.events.length,count+1);
   h.controller.stop();
 });
 
@@ -189,6 +205,37 @@ test('the phone hearing its own answer, even as a finished sentence, does not in
   assert.equal(h.controller.getSnapshot().phase, 'speaking');
   assert.equal(h.cutOff(), false);
   assert.deepEqual(h.asked, ['What is in front of me']);
+  h.controller.stop();
+});
+
+test('partial stop and unrelated ASR fragments cannot cut off a spoken answer', async () => {
+  const h = await speakingAnswer();
+  h.overAnswer.result('stop', false);
+  h.overAnswer.result('Thank you for watching this video', true);
+  h.overAnswer.result('شكرا على المشاهدة', true);
+  await settle();
+  assert.equal(h.cutOff(), false);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  h.overAnswer.result('stop', true);
+  await settle();
+  assert.equal(h.cutOff(), false);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  h.controller.stop();
+});
+
+test('retired playback listener cannot stop a later answer', async () => {
+  const h = await speakingAnswer();
+  const old = h.overAnswer;
+  old.end();
+  await wait(250); await settle();
+  old.result('what is on my left', true);
+  await settle();
+  assert.equal(h.cutOff(), false);
+  assert.equal(h.controller.getSnapshot().phase, 'speaking');
+  h.events.at(-1).result('what is on my right', true);
+  await settle(); await wait(50); await settle();
+  assert.equal(h.cutOff(), true);
+  assert.deepEqual(h.asked, ['What is in front of me', 'what is on my right']);
   h.controller.stop();
 });
 
@@ -263,18 +310,9 @@ test('repeating the same question over its answer does not leave the microphone 
   h.controller.stop();
 });
 
-test('a caregiver note cut off by Stop is not marked read', async () => {
-  const read = [];
-  let finish, notes = [{ note_id: 'n1', text: 'Dinner is ready.' }];
-  const h = harness({
-    pendingNotes: async () => notes,
-    noteRead: async id => { read.push(id); notes = []; },
-    // The note keeps playing until Stop cancels it, like the real speech port.
-    speak: (text, _, start) => { start(); return text.includes('Dinner') ? new Promise(resolve => { finish = resolve; }) : Promise.resolve('done'); },
-    stopSpeech: () => { finish?.('cancelled'); finish = undefined; },
-  });
-  await h.controller.start('en'); await h.listening(); await h.listening();
-  h.controller.stop();
-  await h.listening();
-  assert.deepEqual(read, []);
+test('Stop closes a caregiver call and resumes no delayed announcement', async () => {
+  const h=harness();await h.controller.start('en');await h.listening();
+  let finish;const starting=h.controller.beginLiveVoice(() => new Promise(resolve => {finish=resolve;}));
+  await settle();h.controller.stop();finish();
+  assert.equal(await starting,false);assert.equal(h.controller.getSnapshot().active,false);
 });

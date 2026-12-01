@@ -6,6 +6,9 @@ import { LiveDot, LogoTraceLoader } from './ui/index.js';
 const RETRY_MS = 3000;
 
 // Connects to the stream and keeps retrying while the phone hasn't started or drops out.
+// ---------- video connection ----------
+
+// Plays the phone's live video over WebRTC (WHEP) and retries when it drops. Used by LiveStream.
 function useWhepStream(sessionId, videoRef) {
   const [state, setState] = useState('connecting');
   const [message, setMessage] = useState('');
@@ -16,6 +19,7 @@ function useWhepStream(sessionId, videoRef) {
     let retryTimer;
     let cancelled = false;
 
+    // Shows a message and tries again shortly.
     const retry = (text) => {
       if (cancelled) return;
       setState('waiting');
@@ -23,6 +27,7 @@ function useWhepStream(sessionId, videoRef) {
       retryTimer = window.setTimeout(connect, RETRY_MS);
     };
 
+    // Opens the WebRTC connection to the video server.
     async function connect() {
       setState('connecting');
       try {
@@ -46,6 +51,9 @@ function useWhepStream(sessionId, videoRef) {
 }
 
 // hh:mm:ss since the video started playing.
+// ---------- clock ----------
+
+// A running mm:ss clock while video plays.
 function useLiveClock(running) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -64,6 +72,9 @@ function useLiveClock(running) {
 // aspect: '16x9' (Overview) or '16x10' (Live camera). full adds the MIC ON and privacy chips.
 // onState gets 'idle' (no session), 'connecting', 'waiting' or 'live'. idleText is shown when there's no stream.
 // paused: the user said "camera off" on the phone; the stream is gone on purpose, so say that instead of retrying.
+// ---------- component ----------
+
+// The live video box. Used by Overview and the Live camera page.
 export default function LiveStream({ sessionId = null, aspect = '16x9', full = false, idleText, onState, onSize, paused = false }) {
   const videoRef = useRef(null);
   const { state, setState, message } = useWhepStream(paused ? null : sessionId, videoRef);
@@ -111,7 +122,8 @@ export default function LiveStream({ sessionId = null, aspect = '16x9', full = f
       {playing && (
         <span className="stage-chip chip-tl"><LiveDot />LIVE {clock}</span>
       )}
-      {full && <span className="stage-chip chip-tr">MIC ON</span>}
+      {/* Only while the phone's stream is playing: with no phone, the mic is not on. */}
+      {full && playing && <span className="stage-chip chip-tr">MIC ON</span>}
       {full && <span className="stage-chip stage-chip-plain chip-br">Faces are never identified</span>}
     </div>
   );

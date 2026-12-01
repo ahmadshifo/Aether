@@ -20,12 +20,12 @@ test('help phrases start an SOS only when they are the whole sentence', () => {
 });
 
 test('camera, cancel and repeat commands in three languages', () => {
-  assert.equal(detectCommand('Camera off.'), 'cameraOff');
-  assert.equal(detectCommand('turn off the camera'), 'cameraOff');
-  assert.equal(detectCommand('أطفئ الكاميرا'), 'cameraOff');
-  assert.equal(detectCommand('éteins la caméra'), 'cameraOff');
-  assert.equal(detectCommand('camera on'), 'cameraOn');
-  assert.equal(detectCommand('شغّل الكاميرا'), 'cameraOn');
+  assert.equal(detectCommand('Camera off.'), null);
+  assert.equal(detectCommand('turn off the camera'), null);
+  assert.equal(detectCommand('أطفئ الكاميرا'), null);
+  assert.equal(detectCommand('éteins la caméra'), null);
+  assert.equal(detectCommand('camera on'), null);
+  assert.equal(detectCommand('شغّل الكاميرا'), null);
   assert.equal(detectCommand('Read it again'), 'repeat');
   assert.equal(detectCommand('عيد'), 'repeat');
   assert.equal(detectCommand('répète'), 'repeat');
@@ -59,9 +59,10 @@ test('read it again repeats the last answer without asking the server again', as
   const h = harness();
   await h.controller.start('en');
   await h.say('What is in front of me');
+  await h.say('repeat the previous answer');
   await h.say('read it again');
   assert.deepEqual(h.asked, ['What is in front of me']);
-  assert.equal(h.spoken.filter(text => text === 'The door is open.').length, 2);
+  assert.equal(h.spoken.filter(text => text === 'The door is open.').length, 3);
   h.controller.stop();
 });
 
@@ -73,19 +74,16 @@ test('read it again before any answer says there is nothing to repeat', async ()
   h.controller.stop();
 });
 
-test('camera off keeps listening, refuses questions, and camera on brings the camera back', async () => {
+test('spoken camera commands leave capture running', async () => {
   const h = harness();
   await h.controller.start('en');
-  await h.say('camera off');
-  let state = h.controller.getSnapshot();
-  assert.equal(state.active, true); assert.equal(state.camera, false); assert.equal(state.cameraPaused, true);
-  assert.equal(h.counts().releases, 1); assert.deepEqual(h.paused, [true]);
-  await h.say('What is in front of me');
-  assert.deepEqual(h.asked, []); assert.equal(h.spoken.at(-1), commandCopy.en.cameraOffQuestion);
-  await h.say('camera on');
-  state = h.controller.getSnapshot();
-  assert.equal(state.cameraPaused, false); assert.equal(state.camera, true); assert.equal(h.counts().cameras, 2);
-  assert.deepEqual(h.paused, [true, false]);
+  for (const phrase of ['camera off', 'camera on']) {
+    await h.say(phrase);
+    assert.equal(h.controller.getSnapshot().camera, true);
+    assert.equal(h.counts().cameras, 1);
+    assert.equal(h.counts().releases, 0);
+    assert.deepEqual(h.paused, []);
+  }
   h.controller.stop();
 });
 
@@ -248,9 +246,9 @@ test('"I need help, call Mom" calls Mom from the phone contacts, with the flashl
 });
 
 test('near-miss words from speech recognition still work as commands', () => {
-  assert.equal(detectCommand('camera of'), 'cameraOff');
-  assert.equal(detectCommand('Cameras off'), 'cameraOff');
-  assert.equal(detectCommand('turn of the camera'), 'cameraOff');
+  assert.equal(detectCommand('camera of'), null);
+  assert.equal(detectCommand('Cameras off'), null);
+  assert.equal(detectCommand('turn of the camera'), null);
   assert.equal(detectCommand('cancle'), 'cancel');
   assert.equal(detectCommand('repet'), 'repeat');
   assert.equal(detectCommand('Kol Mom'), 'call');

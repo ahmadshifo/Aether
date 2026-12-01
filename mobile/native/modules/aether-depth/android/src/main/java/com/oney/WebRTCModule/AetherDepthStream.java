@@ -14,10 +14,12 @@ import org.webrtc.VideoTrack;
 
 // WebRTC registers custom capture tracks on its package-private, single-thread executor.
 // Registration here lets RTCView and WHIP use the exact same track as ordinary getUserMedia.
+// A WebRTC camera stream fed by ARCore (colour + depth). Used by AetherDepthModule.
 public final class AetherDepthStream {
     public interface Result { void accept(@Nullable Map<String, Object> value); }
     private volatile Controller current;
 
+    // Opens the depth camera stream.
     public void open(ReactApplicationContext context, Result result) {
         ThreadUtils.runOnExecutor(() -> {
             Controller controller = new Controller();
@@ -73,12 +75,14 @@ public final class AetherDepthStream {
         return owner != null && id.equals(owner.streamId) ? owner.capture.read() : null;
     }
 
+    // A depth snapshot (centre distance + JPEG).
     public void snapshot(String id, Result result) {
         Controller owner = current;
         if (owner == null || !id.equals(owner.streamId)) result.accept(null);
         else owner.capture.snapshot(result::accept);
     }
 
+    // Releases the camera.
     public void release() {
         ThreadUtils.runOnExecutor(() -> {
             Controller owner = current;
@@ -87,6 +91,7 @@ public final class AetherDepthStream {
         });
     }
 
+    // Cancels opening.
     public void cancelOpening() {
         ThreadUtils.runOnExecutor(() -> {
             Controller owner = current;
@@ -94,6 +99,7 @@ public final class AetherDepthStream {
         });
     }
 
+    // Controls the capturer for WebRTC.
     private static final class Controller extends AbstractVideoCaptureController {
         final ArDepthCapturer capture = new ArDepthCapturer(() -> {
             if (capturerEventsListener != null) capturerEventsListener.onCapturerEnded();

@@ -1,7 +1,7 @@
 // Member 2: every question and answer, filterable by "not sure" and language, with the spoken answer and its evidence frames.
 // Loads GET /api/v1/questions from the AI backend; evidence images come from the multimedia service.
 import { useCallback, useEffect, useState } from 'react';
-import { CassettePlayer, ScrollFadeList, Segmented, Stamp } from '../components/ui/index.js';
+import { CassettePlayer, ScrollFadeList, Segmented } from '../components/ui/index.js';
 import { PageHeader, formatTime } from '../components/ui.jsx';
 import { assistantClient } from '../services/assistantClient.js';
 
@@ -11,8 +11,11 @@ const FILTERS = [
   { value: 'en', label: 'English', test: (q) => q.language === 'en' },
   { value: 'ar', label: 'Arabic', test: (q) => q.language === 'ar' },
 ];
+
+// Arabic answers read right to left.
 const dir = (language) => (language === 'ar' ? 'rtl' : 'ltr');
 
+// One evidence frame thumbnail that opens the frame in Visual memory.
 function Evidence({ id, index }) {
   const tilt = index % 2 ? 1.5 : -1.5;
   const src = `/api/v1/frames/${id}/image`;
@@ -25,6 +28,9 @@ function Evidence({ id, index }) {
   );
 }
 
+// ---------- page ----------
+
+// AI history page (/history): every question and answer, newest first.
 export default function AiHistory() {
   const [filter, setFilter] = useState('all');
   const [selectedId, setSelectedId] = useState(null);

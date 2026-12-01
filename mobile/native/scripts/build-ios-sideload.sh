@@ -22,6 +22,12 @@ pod --version
 xcrun --sdk macosx clang++ -std=c++17 -Wall -Wextra -Werror \
   modules/aether-depth/ios/tests/DepthSamplesTest.cpp -o "$out/depth-samples-test"
 "$out/depth-samples-test"
+xcrun swiftc modules/aether-audio/ios/VoiceWav.swift modules/aether-audio/ios/VoicePlayback.swift modules/aether-audio/ios/tests/VoiceWavTests.swift -o "$out/voice-wav-test"
+"$out/voice-wav-test"
+# Reproduce deferred hardware notifications after an engine is retired. Keep the
+# helper in strict Swift concurrency mode so callback payloads stay off the queue.
+xcrun swiftc -swift-version 6 -warnings-as-errors modules/aether-audio/ios/AudioConfigurationMonitor.swift modules/aether-audio/ios/tests/AudioConfigurationTests.swift -o "$out/audio-notification-test"
+"$out/audio-notification-test"
 node scripts/expo.mjs prebuild --platform ios --no-install
 
 # These overrides belong only to this development binary. The regular app config

@@ -13,6 +13,7 @@ import numpy as np
 from .video_reader import VideoReader
 
 
+# One picked frame from a video.
 @dataclass
 class ExtractedFrame:
     source_video: str
@@ -22,6 +23,7 @@ class ExtractedFrame:
     captured_at: str | None = None
 
 
+# Picks frames from a video file. Used by the pipeline demos.
 class FrameExtractor:
     """Use in a with block to release resources on early breaks and errors.
 
@@ -32,6 +34,7 @@ class FrameExtractor:
     once, without duplicating images.
     """
 
+    # Keeps the path and settings.
     def __init__(self, video_path: str | Path, interval: float = 1.0,
                  max_frames: int | None = None,
                  recording_start: datetime | None = None):
@@ -50,6 +53,7 @@ class FrameExtractor:
         self.metadata = None
         self.frames_extracted = 0
 
+    # Opens the video.
     def __enter__(self):
         try:
             self.reader.open()
@@ -93,6 +97,7 @@ class FrameExtractor:
         finally:
             self.reader.release()
 
+    # Closes the video.
     def __exit__(self, exc_type, exc_value, traceback):
         self.reader.release()
 
@@ -107,6 +112,7 @@ def save_frame(extracted: ExtractedFrame, output_dir: str | Path) -> Path:
     return destination
 
 
+# Command line: extract frames.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True, help="Local video path")

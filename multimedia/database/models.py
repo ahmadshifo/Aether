@@ -12,23 +12,30 @@ EMBEDDING_DIMENSIONS = 1536
 EMBEDDING_MODEL = "text-embedding-3-small"
 
 
+# ---------- column types ----------
+
+# Used by the tables below.
 class UUIDString(TypeDecorator):
     """Preserve Python UUID values, storing canonical CHAR(36) strings."""
     impl = CHAR(36, charset="ascii", collation="ascii_bin")
     cache_ok = True
 
+    # UUID -> text when saving.
     def process_bind_param(self, value, dialect):
         return None if value is None else str(UUID(str(value)))
 
+    # Text -> UUID when reading.
     def process_result_value(self, value, dialect):
         return None if value is None else UUID(value)
 
 
+# Used by the tables below.
 class UTCDateTime(TypeDecorator):
     """Bind aware inputs as naive UTC; restore UTC on DATETIME(6) reads."""
     impl = DATETIME(fsp=6)
     cache_ok = True
 
+    # Aware time -> naive UTC when saving.
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
@@ -36,12 +43,16 @@ class UTCDateTime(TypeDecorator):
             raise ValueError("A timezone-aware datetime is required.")
         return value.astimezone(UTC).replace(tzinfo=None)
 
+    # Naive UTC -> aware time when reading.
     def process_result_value(self, value, dialect):
         if value is None:
             return None
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+# ---------- tables ----------
+
+# Base class of the tables.
 class Base(DeclarativeBase):
     pass
 
@@ -49,6 +60,7 @@ class Base(DeclarativeBase):
 TABLE_OPTIONS = {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_0900_ai_ci"}
 
 
+# The users table (shared with the AI backend's login).
 class Account(Base):
     """Accounts used by the existing web/mobile authentication API."""
     __tablename__ = "users"
@@ -61,6 +73,7 @@ class Account(Base):
     __table_args__ = (UniqueConstraint("email", name="users_email_unique"), TABLE_OPTIONS.copy())
 
 
+# The login_sessions table.
 class LoginSession(Base):
     """Only the SHA-256 hash of the random refresh token is stored."""
     __tablename__ = "login_sessions"
@@ -76,6 +89,7 @@ class LoginSession(Base):
     )
 
 
+# The sessions table (one per phone Start).
 class StreamSession(Base):
     """Connect a phone stream UUID to its signed-in account."""
     __tablename__ = "sessions"
@@ -88,6 +102,7 @@ class StreamSession(Base):
     __table_args__ = (Index("sessions_user_status_idx", "user_id", "status", "started_at"), TABLE_OPTIONS.copy())
 
 
+# The frames table: one saved frame with its text, objects, caption and vector.
 class Frame(Base):
     __tablename__ = "frames"
 

@@ -6,6 +6,8 @@ import { FirstUseGate } from '../components/FirstUseGate';
 import { safetyCopy } from '../i18n/safetyCopy';
 import { depthCopy } from '../i18n/depthCopy';
 import type { Language } from '../shared/types';
+
+// Help page: what you can ask and say.
 export function HelpScreen({ changeLanguage = () => {} }: { changeLanguage?(language: Language): void }) {
   const [review, setReview] = useState(false);
   const { language, colors } = useUI(), { m, n } = copies(language);

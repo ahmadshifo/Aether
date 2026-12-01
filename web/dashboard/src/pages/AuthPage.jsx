@@ -7,20 +7,25 @@ import { Icon } from '../components/ui.jsx';
 
 const MODES = [{ value: 'login', label: 'Log in' }, { value: 'signup', label: 'Sign up' }];
 
+// Log in / Sign up page. Rendered by App.jsx when nobody is signed in.
 export default function AuthPage({ mode, initialError = '', onSignedIn }) {
   const isSignup = mode === 'signup';
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
 
+  // Updates one form field as you type.
   const update = (field) => (event) => setForm({ ...form, [field]: event.target.value });
   const navigate = useNavigate();
+
+  // Switches between /login and /signup.
   const go = (next) => navigate(`/${next}`);
 
   useEffect(() => {
     document.title = `${isSignup ? 'Sign up' : 'Log in'} · Aether`;
   }, [isSignup]);
 
+  // Sends the form to auth.js login or signup.
   async function submit(event) {
     event.preventDefault();
     setError('');

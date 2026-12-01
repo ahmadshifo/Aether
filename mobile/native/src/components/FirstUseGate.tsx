@@ -12,6 +12,7 @@ import type { Language } from '../shared/types';
 export const SAFETY_KEY = 'aether-safety-acknowledged-v1';
 export const ANDROID_SAFETY_KEY = 'aether-safety-arcore-acknowledged-v1';
 // Installation-level acknowledgement: shown before sign-in, independent of server/account changes.
+// The first-launch notice (privacy, depth service) before the app opens. Used by App.tsx.
 export function FirstUseGate({ children, changeLanguage, review = false, onDone }: { children: React.ReactNode; changeLanguage(language: Language): void; review?: boolean; onDone?(): void }) {
   const { language, colors } = useUI(), text = safetyCopy[language];
   const android = Platform.OS === 'android', depth = depthCopy[language];

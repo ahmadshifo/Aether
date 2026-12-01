@@ -12,11 +12,19 @@ import { sessionHaptics } from '../src/platform/sessionHaptics';
 import { Button, HoldButton, Sheet, UIContext } from '../src/components/ui';
 import { light, dark } from '../src/theme/tokens';
 import { monoCopy } from '../src/i18n/monoCopy';
+import { historyStreamCopy } from '../src/i18n/historyStreamCopy';
+import { namespace } from '../src/storage/history';
 import { nativeCopy } from '../src/i18n/nativeCopy';
 import { sessionGreeting } from '../src/voice/sessionGreeting';
+import { localVoiceCopy } from '../src/voice/localVoice';
 import type { RecognitionEvents } from '../src/session/controller';
 import type { Language } from '../src/shared/types';
 
+let mockServerRows: unknown[] = [];
+const mockServerClear = jest.fn(async () => 1);
+jest.mock('../src/storage/serverHistory', () => ({
+  createHistoryApi: () => ({ page: async () => ({ entries: mockServerRows, nextCursor: null, demo: false }), clear: (signal: AbortSignal) => mockServerClear(signal) }),
+}));
 jest.mock('../src/services/teamApi', () => ({ createTeamApi: () => ({ ask: async (request: { question_id: string; language: Language }) => ({ ...request, answer: 'Synthetic server answer', uncertain: false, evidence_frame_ids: [] }) }) }));
 
 const mockOrder: string[] = [], mockRelease = jest.fn();
@@ -48,8 +56,10 @@ async function tab(tree: renderer.ReactTestRenderer, label: string) {
   const button = tree.root.findAll(item => item.props.accessibilityRole === 'tab' && item.props.accessibilityLabel === label && item.props.onPress)[0];
   await act(async () => button.props.onPress());
 }
-async function setup(language: Language = 'en', darkMode = false) {
+async function setup(language: Language = 'en', darkMode = false, prefs?: object) {
   const auth = new AuthController({ me: async () => user, login: async () => user, signup: async () => user, logout: async () => {} }, 'session-ui-' + language); await auth.check();
+  // Preferences saved by an earlier install, under the same key the app reads.
+  if (prefs) await AsyncStorage.setItem(`${namespace(auth.getSnapshot().session!.owner)}:display`, JSON.stringify(prefs));
   let tree!: renderer.ReactTestRenderer;
   await act(async () => { tree = renderer.create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 402, height: 874 }, insets: { top: 59, bottom: 34, left: 0, right: 0 } }}><UIContext.Provider value={{ language, colors: darkMode ? dark : light, fonts: false, motion: false, haptics: false }}><Account auth={auth} session={auth.getSnapshot().session!} endpoints={defaultEndpoints} saveEndpoints={() => {}} changeLanguage={() => {}} themeMode={darkMode ? 'dark' : 'light'} changeTheme={() => {}} /></UIContext.Provider></SafeAreaProvider>); });
   await press(tree, monoCopy[language].getStarted);
@@ -58,7 +68,7 @@ async function setup(language: Language = 'en', darkMode = false) {
   return { tree, auth, close };
 }
 beforeEach(async () => {
-  jest.clearAllMocks(); await AsyncStorage.clear(); mockOrder.length = 0; mockWake = undefined; mockQuestion = undefined;
+  jest.clearAllMocks(); await AsyncStorage.clear(); mockServerRows = []; mockOrder.length = 0; mockWake = undefined; mockQuestion = undefined;
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   Dimensions.set({ window: { width: 402, height: 874, scale: 3, fontScale: 1 } });
   jest.spyOn(Vibration, 'vibrate').mockImplementation(() => { mockOrder.push('vibrate'); });
@@ -94,10 +104,58 @@ test.each(['en', 'ar'] as const)('Hey Aether opens one session, pulses before ca
   await close();
 });
 
+const switches = (tree: renderer.ReactTestRenderer) => (label: string) => tree.root.findAllByType(Switch).find(item => item.props.accessibilityLabel === label)!;
+const savedPrefs = async () => JSON.parse((await AsyncStorage.getItem((await AsyncStorage.getAllKeys()).find(value => value.endsWith(':display'))!))!);
+
+test('Hey Aether and vibration are on from the first launch', async () => {
+  const { tree, close } = await setup(), m = monoCopy.en;
+  expect(mockWake).toBeDefined();  // listening for "Hey Aether" on Home without opening Settings
+  await tab(tree, m.settings);
+  expect(switches(tree)(m.wake).props.value).toBe(true);
+  expect(switches(tree)(m.vibrate).props.value).toBe(true);
+  await close();
+});
+
+test('an older install with both switches saved off gets them on once, then keeps the user choice', async () => {
+  const { tree, close } = await setup('en', false, { wake: false, haptics: false }), m = monoCopy.en;
+  await tab(tree, m.settings);
+  expect(switches(tree)(m.wake).props.value).toBe(true);
+  await act(async () => switches(tree)(m.wake).props.onValueChange(false));
+  expect(await savedPrefs()).toMatchObject({ wake: false, haptics: true, defaults: 2 });
+  await close();
+});
+
+test('Clear history in Settings deletes the account history on the server too, not only this phone', async () => {
+  mockServerRows = [{ id: 'e-1', questionId: '11111111-1111-4111-8111-111111111111', sessionId: '22222222-2222-4222-8222-222222222222', question: 'Read the sign', answer: 'It says exit.', language: 'en', createdAt: new Date().toISOString(), provenance: 'server', uncertain: false, evidenceFrameIds: [], input: 'voice' }];
+  const { tree, close } = await setup(), m = monoCopy.en;
+  await tab(tree, m.settings);
+  const hold = tree.root.findByType(HoldButton);
+  expect(hold.props.disabled).toBe(false);  // enabled even before History has loaded the server's list
+  await act(async () => hold.props.onOptions());
+  expect(tree.root.findByType(Sheet).props.title).toBe(historyStreamCopy.en.clearTitle);
+  await press(tree, historyStreamCopy.en.clear);
+  expect(mockServerClear).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(tree.toJSON())).toContain(historyStreamCopy.en.cleared);
+  await close();
+});
+
+test('the quick questions are a stacked deck on a Samsung-width screen; tapping a card selects it', async () => {
+  Dimensions.set({ window: { width: 384, height: 854, scale: 2.8125, fontScale: 1 } });
+  const { tree, close } = await setup(), m = monoCopy.en;
+  expect(tree.root.findAll(item => item.props.testID === 'question-deck')).not.toHaveLength(0);
+  const cards = () => tree.root.findAll(item => typeof item.props.testID === 'string' && item.props.testID.startsWith('question-card-') && item.props.onPress);
+  expect(cards()).toHaveLength(m.questions.length);
+  await act(async () => cards()[2].props.onPress());
+  expect(cards()[2].props.accessibilityState.selected).toBe(true);
+  expect(cards()[0].props.accessibilityState.selected).toBe(false);
+  await close();
+});
+
 test('manual Start greets with vibration disabled; stopping prevents any second greeting', async () => {
-  const { tree, close } = await setup();
+  const { tree, close } = await setup('en', false, { wake: false, haptics: false, defaults: 2 });
   await press(tree, monoCopy.en.start);
   expect(Vibration.vibrate).not.toHaveBeenCalled(); expect(Speech.speak).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(tree.toJSON())).toContain(localVoiceCopy.en);
   await press(tree, monoCopy.en.stop); expect(Speech.speak).toHaveBeenCalledTimes(1); expect(mockRelease).toHaveBeenCalledTimes(1);
   await close();
 });
@@ -107,23 +165,26 @@ test('nearby warnings default on and their persisted switch is independent of vi
   await tab(tree, m.settings);
   const toggle = (label: string) => tree.root.findAllByType(Switch).find(item => item.props.accessibilityLabel === label)!;
   expect(toggle(depthCopy.en.warnings).props.value).toBe(true);
-  expect(toggle(m.vibrate).props.value).toBe(false);
+  expect(toggle(m.vibrate).props.value).toBe(true);
   await act(async () => toggle(depthCopy.en.warnings).props.onValueChange(false));
-  await act(async () => toggle(m.vibrate).props.onValueChange(true));
+  await act(async () => toggle(m.vibrate).props.onValueChange(false));
   expect(toggle(depthCopy.en.warnings).props.value).toBe(false);
   const key = (await AsyncStorage.getAllKeys()).find(value => value.endsWith(':display'))!;
-  expect(JSON.parse((await AsyncStorage.getItem(key))!)).toMatchObject({ nearbyWarnings: false, haptics: true });
+  expect(JSON.parse((await AsyncStorage.getItem(key))!)).toMatchObject({ nearbyWarnings: false, haptics: false });
   await close();
 });
 
-test('a question after the greeting produces an answer, opens its full text, and stops from one control', async () => {
-  const { tree, close } = await setup();
+test('a question after the greeting is answered aloud, its text is not shown, and it stops from one control', async () => {
+  const { tree, close } = await setup('en', false, { wake: false, haptics: false, defaults: 2 });
   await press(tree, monoCopy.en.start);
   expect(mockQuestion).toBeDefined();
   await act(async () => mockQuestion!.result('Read the sign', true, .95));
   expect(Speech.speak).toHaveBeenCalledTimes(2);
   await press(tree, monoCopy.en.answer);
-  expect(JSON.stringify(tree.toJSON())).toContain('Synthetic server answer');
+  // The question and answer are never written on screen (spoken only); the answer can still be replayed.
+  expect(JSON.stringify(tree.toJSON())).not.toContain('Synthetic server answer');
+  expect(JSON.stringify(tree.toJSON())).not.toContain('Read the sign');
+  expect(tree.root.findAllByType(Button).some(item => item.props.label === monoCopy.en.replay)).toBe(true);
   await press(tree, monoCopy.en.close); await press(tree, monoCopy.en.stop);
   expect(mockRelease).toHaveBeenCalledTimes(1); await close();
 });
@@ -132,7 +193,8 @@ test.each([
   ['en', 375, 667, 1], ['ar', 402, 874, 1], ['en', 402, 874, 2], ['ar', 402, 874, 2], ['ar', 874, 402, 2],
 ] as const)('camera and controls adapt to %s at %sx%s, font scale %s', async (language, width, height, fontScale) => {
   Dimensions.set({ window: { width, height, scale: 3, fontScale } });
-  const { tree, close } = await setup(language, language === 'ar'), m = monoCopy[language];
+  // Layout only: without the start buzz the camera opens at once.
+  const { tree, close } = await setup(language, language === 'ar', { wake: false, haptics: false, defaults: 2 }), m = monoCopy[language];
   await press(tree, m.start);
   const screen = tree.root.findAllByType(View).find(item => item.props.testID === 'assistant-screen')!;
   await act(async () => screen.props.onLayout({ nativeEvent: { layout: { width, height } } }));

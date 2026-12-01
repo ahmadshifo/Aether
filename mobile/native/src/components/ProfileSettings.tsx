@@ -3,11 +3,15 @@ import { Button, Field, Notice, useUI } from './ui';
 import { copies } from '../i18n/nativeCopy';
 import type { AuthController, AuthSession } from '../auth/authController';
 import type { createTeamApi } from '../services/teamApi';
+
+// Change your name in Settings.
 export function ProfileSettings({ api, auth, session }: { api: ReturnType<typeof createTeamApi>; auth: AuthController; session: AuthSession }) {
   const { language } = useUI(), { n } = copies(language);
   const [name, setName] = useState(session.user.name), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => { const off = auth.onLock(() => request.current?.abort()); return () => { request.current?.abort(); off(); }; }, [auth]);
+
+  // Saves the name.
   async function save() {
     if (busy || !auth.authorized(session.owner)) return;
     const controller = new AbortController(); request.current = controller; setBusy(true); setMessage('');

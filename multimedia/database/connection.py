@@ -19,6 +19,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = PROJECT_ROOT / "api" / ".env"
 
 
+# ---------- settings ----------
+
+# MySQL and storage settings from api/.env.
 @dataclass(frozen=True)
 class DatabaseSettings:
     url: URL = field(repr=False)
@@ -29,7 +32,9 @@ class DatabaseSettings:
     s3: S3Settings | None = None
 
 
+# S3 (RustFS) settings.
 def _load_s3_settings(values) -> S3Settings:
+    # One setting from the environment or .env.
     def setting(name, default=None):
         value = os.environ.get(name, values.get(name, default))
         return value.strip() if isinstance(value, str) else value
@@ -41,6 +46,7 @@ def _load_s3_settings(values) -> S3Settings:
     return S3Settings(endpoint, bucket, access, secret, setting("S3_REGION", "us-east-1") or "us-east-1")
 
 
+# All database settings. Used by Database.
 def load_settings(database_url=None, storage_path=None, retention_hours=None, storage_backend=None) -> DatabaseSettings:
     try:
         values = dotenv_values(ENV_FILE, interpolate=False)
@@ -74,6 +80,7 @@ def load_settings(database_url=None, storage_path=None, retention_hours=None, st
         raise DatabaseConfigurationError("Invalid database URL, storage directory, storage backend, or retention configuration; credentials were suppressed.") from None
 
 
+# A SQLAlchemy engine for MySQL.
 def create_db_engine(settings: DatabaseSettings):
     try:
         return create_engine(
@@ -87,12 +94,17 @@ def create_db_engine(settings: DatabaseSettings):
         raise DatabaseConnectionError("Could not configure MySQL/PyMySQL; credentials were suppressed.") from None
 
 
+# ---------- database ----------
+
+# The MySQL connection used by the repository. Checks and creates the schema.
 class Database:
+    # Keeps the engine.
     def __init__(self, settings: DatabaseSettings | None = None):
         self.settings = settings if settings is not None else load_settings()
         self.engine = create_db_engine(self.settings)  # Does not connect yet.
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
 
+    # The MySQL version (8.0.17+ required).
     @staticmethod
     def _server_version(connection) -> str:
         version = str(connection.scalar(text("SELECT VERSION()")))
@@ -104,6 +116,7 @@ class Database:
             raise DatabaseConnectionError("MySQL Community Server 8.0.17+ or 8.4 LTS is required; MariaDB is not supported.")
         return version
 
+    # Checks every table has the expected columns.
     @staticmethod
     def _validate_schema(connection, table=None):
         from .models import Frame
@@ -152,6 +165,7 @@ class Database:
         if not compatible:
             raise DatabaseConnectionError(f"Existing {table_name} schema is incompatible; initialization will not rewrite or drop it. Review the schema manually.")
 
+    # Connects and validates. Used at startup.
     def check(self) -> dict:
         try:
             with self.engine.connect() as connection:
@@ -168,6 +182,7 @@ class Database:
         except Exception:
             raise DatabaseConnectionError("MySQL connection/readiness check failed; verify server, credentials and schema initialization.") from None
 
+    # Creates missing tables (python -m database.connection --init).
     def initialize_schema(self):
         from .models import Base
         from .schema import SCHEMA_FILE, create_table_sql, render_schema
@@ -192,16 +207,20 @@ class Database:
         except Exception:
             raise DatabaseConnectionError("MySQL schema initialization failed. Existing records were not deleted; inspect permissions and schema compatibility.") from None
 
+    # Closes the connection pool.
     def close(self):
         self.engine.dispose()
 
+    # with Database() as db: ...
     def __enter__(self):
         return self
 
+    # Closes on exit.
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
 
 
+# Command line: check or create the schema.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")

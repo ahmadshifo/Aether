@@ -9,9 +9,11 @@ import cv2
 import numpy as np
 
 
+# Reads a local video file frame by frame. Used by frame_extractor.py.
 class VideoReader:
     """Use as a context manager so processing errors also release the video."""
 
+    # Keeps the path.
     def __init__(self, video_path: str | Path):
         self.video_path = Path(video_path)
         self.capture = None
@@ -40,6 +42,7 @@ class VideoReader:
         if self.capture is None or not self.capture.isOpened():
             raise RuntimeError("Open the video before retrieving metadata.")
 
+        # A positive number or None.
         def positive_value(property_id):
             value = self.capture.get(property_id)
             return value if math.isfinite(value) and value > 0 else None
@@ -96,13 +99,16 @@ class VideoReader:
             self.capture.release()
             self.capture = None
 
+    # with VideoReader(...) as reader: ...
     def __enter__(self):
         return self.open()
 
+    # Releases on exit.
     def __exit__(self, exc_type, exc_value, traceback):
         self.release()
 
 
+# Command line: show a video's details.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True, help="Path to a local video file")

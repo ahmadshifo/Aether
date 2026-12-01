@@ -8,7 +8,7 @@ forgotten automatically; a service restart also forgets it.
 
 import threading
 from collections import deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -27,12 +27,16 @@ DARK_BRIGHTNESS = 30.0
 FROZEN_SECONDS = 5.0
 
 
+# A small copy for frozen-picture checks.
 def _thumbnail(image: np.ndarray) -> np.ndarray:
     if image.ndim == 3:
         image = cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY if image.shape[2] == 4 else cv2.COLOR_BGR2GRAY)
     return cv2.resize(image, (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)
 
 
+# ---------- RAM memory ----------
+
+# One recent picture kept in RAM (2 minutes).
 @dataclass(frozen=True)
 class MemoryFrame:
     frame_id: UUID
@@ -50,28 +54,35 @@ class MemoryFrame:
     identical_since: datetime | None = None  # start of the current run of exactly identical pictures
     first_seen: datetime | None = None  # when this view first appeared (captured_at moves on while it repeats)
 
+    # True for an almost black picture.
     @property
     def too_dark(self) -> bool:
         return self.brightness < DARK_BRIGHTNESS
 
+    # True when the picture has not changed for a while.
     @property
     def frozen(self) -> bool:
         return self.identical_since is not None and (self.captured_at - self.identical_since).total_seconds() >= FROZEN_SECONDS
 
+    # The picture.
     @property
     def frame(self) -> np.ndarray:
         return cv2.imdecode(np.frombuffer(self.jpeg, np.uint8), cv2.IMREAD_COLOR)
 
+    # Its index in the stream.
     @property
     def source_frame_index(self) -> int:
         return self.frame_index
 
+    # Its time in the stream.
     @property
     def video_timestamp_ms(self) -> int:
         return int(self.timestamp_ms)
 
 
+# The last 2 minutes of pictures per session. Used by live_service and api/routes.py.
 class FrameMemory:
+    # Keeps the time limit.
     def __init__(self, window_seconds: float = 120.0, max_per_session: int = 150,
                  clock=lambda: datetime.now(UTC)):
         self.window = timedelta(seconds=window_seconds)
@@ -80,6 +91,7 @@ class FrameMemory:
         self._sessions: dict[UUID, deque] = {}
         self._lock = threading.Lock()
 
+    # Drops pictures older than 2 minutes.
     def _prune(self, now):
         cutoff = now - self.window
         for session_id in list(self._sessions):
@@ -89,6 +101,7 @@ class FrameMemory:
             if not frames:
                 del self._sessions[session_id]
 
+    # Adds a picture. Called for every sampled frame.
     def add(self, session_id, image: np.ndarray, captured_at: datetime, frame_index: int = 0,
             timestamp_ms: float = 0.0) -> MemoryFrame:
         captured_at = datetime.fromisoformat(captured_at) if isinstance(captured_at, str) else captured_at
@@ -100,17 +113,20 @@ class FrameMemory:
             last = frames[-1] if frames else None
             if (last is not None and last.signature is not None
                     and float(np.abs(thumbnail - last.signature).mean()) < DUPLICATE_DIFFERENCE):
-                # Same view as the previous frame: refresh its time instead of keeping a copy, so an
-                # answer never gets the same picture several times as different evidence.
-                exact = bool(np.array_equal(thumbnail, last.signature))
-                item = replace(last, captured_at=captured_at, frame_index=int(frame_index),
-                               timestamp_ms=float(timestamp_ms),
-                               identical_since=(last.identical_since or last.captured_at) if exact else None)
-                frames[-1] = item
-                return item
+                # Track repeated pictures without retimestamping an old JPEG or
+                # reusing an ID already archived in RustFS. Even a small change
+                # (a word on a sign) belongs to the newly captured pixels.
+                # Decoders can output identical pixels for a still scene. An
+                # advancing source sequence (validated against media PTS) is live.
+                advanced = frame_index > 0 and frame_index > last.frame_index
+                exact = not advanced and bool(np.array_equal(thumbnail, last.signature))
+                identical_since = (last.identical_since or last.captured_at) if exact else None
+                first_seen = last.first_seen or last.captured_at
+            else:
+                identical_since, first_seen = None, captured_at
             item = MemoryFrame(uuid4(), session_id, captured_at, int(frame_index), float(timestamp_ms),
                                encode_jpeg(image), brightness=float(thumbnail.mean()), signature=thumbnail,
-                               first_seen=captured_at)
+                               identical_since=identical_since, first_seen=first_seen)
             frames.append(item)
         return item
 
@@ -140,6 +156,7 @@ class FrameMemory:
         return {"last_frame_at": newest.captured_at, "dark_since": dark_since,
                 "frozen_since": newest.identical_since if newest.frozen else None}
 
+    # One picture by ID.
     def get(self, frame_id) -> MemoryFrame | None:
         frame_id = UUID(str(frame_id))
         with self._lock:
@@ -150,6 +167,7 @@ class FrameMemory:
                         return item
         return None
 
+    # How many pictures a session has.
     def count(self) -> int:
         with self._lock:
             self._prune(self.clock())

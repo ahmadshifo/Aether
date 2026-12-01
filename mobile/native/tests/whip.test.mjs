@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { WhipPublisher, resourceLocation } from '../src/streaming/whip.ts';
 import { validateEndpoints, boundedFetch } from '../src/platform/config.ts';
 import { StreamRegistry } from '../src/streaming/registry.ts';
-import { preferH264 } from '../src/streaming/codecs.ts';
-test('H.264 is preferred without claiming unsupported codecs; absent/throwing capabilities are safe', () => {
+import { preferVP8 } from '../src/streaming/codecs.ts';
+test('VP8 is preferred without claiming unsupported codecs; absent/throwing capabilities are safe', () => {
   const codecs = [{ mimeType: 'video/VP8' }, { mimeType: 'video/H264' }, { mimeType: 'video/rtx' }];
   let chosen;
-  preferH264(() => ({ codecs }), value => { chosen = value; });
-  assert.equal(chosen[0].mimeType, 'video/H264'); assert.equal(chosen.length, 3);
+  preferVP8(() => ({ codecs }), value => { chosen = value; });
+  assert.equal(chosen[0].mimeType, 'video/VP8'); assert.equal(chosen.length, 3);
   chosen = undefined;
-  preferH264(undefined, () => assert.fail()); preferH264(() => null, undefined);
-  preferH264(() => { throw Error('Unavailable'); }, () => assert.fail());
-  preferH264(() => ({ codecs: [codecs[0]] }), () => assert.fail());
+  preferVP8(undefined, () => assert.fail()); preferVP8(() => null, undefined);
+  preferVP8(() => { throw Error('Unavailable'); }, () => assert.fail());
+  preferVP8(() => ({ codecs: [codecs[1]] }), () => assert.fail());
   assert.equal(chosen, undefined);
 });
 const tick = () => new Promise(resolve => setImmediate(resolve));

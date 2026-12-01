@@ -9,10 +9,12 @@ import { Icon, formatTime } from './ui.jsx';
 const CHECK_EVERY_MS = 5000;
 const SEEN_KEY = 'aether.seenAlerts';
 
+// Alert IDs this browser already marked as seen.
 function readSeen() {
   try { return new Set(JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? '[]')); } catch { return new Set(); }
 }
 
+// Amber alert banner on every page, or the full list on System status (list=true).
 export default function LiveAlerts({ list = false }) {
   const [alerts, setAlerts] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -28,6 +30,7 @@ export default function LiveAlerts({ list = false }) {
     return () => window.clearInterval(timer);
   }, [check]);
 
+  // Seen button: hides that alert until a new problem starts.
   function markSeen(alertId) {
     const next = new Set(seen).add(alertId);
     setSeen(next);

@@ -1,4 +1,4 @@
-// Member 2: session ticket, health of the three services, where answers come from, ending the session and the ground rules.
+// Session ticket, health of the three services, where answers come from, ending the session and the ground rules.
 import { useState } from 'react';
 import { HoldToConfirm, LogoTraceLoader, Selector, Ticket } from '../components/ui/index.js';
 import { Icon, PageHeader, StatusPill, formatShortTime } from '../components/ui.jsx';
@@ -6,22 +6,18 @@ import { useStatus } from '../components/useBackend.js';
 import { assistantClient } from '../services/assistantClient.js';
 import LiveAlerts from '../components/LiveAlerts.jsx';
 
-const portOf = (url, fallback) => {
-  try { return `:${new URL(url).port || fallback}`; } catch { return `:${fallback}`; }
-};
-
 const SERVICES = [
   {
-    key: 'streaming', name: 'Stream', owner: 'Member 1 · MediaMTX', endpoint: portOf(import.meta.env.VITE_MEDIA_WHEP_BASE_URL, 8889),
-    description: 'Phone camera over WebRTC, watched here over WHEP.',
+    key: 'streaming', name: 'Live video',
+    description: 'Sends the phone camera here, live.',
   },
   {
-    key: 'multimedia', name: 'Memory', owner: 'Member 3 · Multimedia API', endpoint: portOf(import.meta.env.VITE_MULTIMEDIA_API_URL, 8003),
+    key: 'multimedia', name: 'Memory',
     description: 'Keeps sharp frames, reads text, finds objects.',
   },
   {
-    key: 'ai', name: 'AI', owner: 'Member 2 · AI backend', endpoint: portOf(import.meta.env.VITE_AI_API_URL, 8002),
-    description: 'Answers from what was seen, in English and Arabic.',
+    key: 'ai', name: 'Assistant',
+    description: 'Answers from what was seen, in English, Arabic and French.',
   },
 ];
 
@@ -39,6 +35,9 @@ const RULES = [
   ['key', 'Provider API keys stay on the backend services, never in this dashboard.'],
 ];
 
+// ---------- page ----------
+
+// System status page (/status): session ticket, alerts, services, delete history, rules.
 export default function SystemStatus() {
   const [source, setSource] = useState('recent');
   const [checkKey, setCheckKey] = useState(0);
@@ -47,6 +46,7 @@ export default function SystemStatus() {
   const [cleared, setCleared] = useState({ key: 0, text: '', error: '' });
   // Deletes this session's questions and answers for real. Its frames expire on their own after 24 hours,
   // and only the phone can stop its camera, so the card says so instead of pretending.
+  // Deletes this session's questions and answers (hold button).
   const clearSession = async () => {
     const sessionId = liveSession?.session_id;
     if (!sessionId) return;
@@ -58,6 +58,7 @@ export default function SystemStatus() {
     }
   };
 
+  // Check again button.
   const check = () => {
     setCheckKey((n) => n + 1);
     recheck();
@@ -72,7 +73,7 @@ export default function SystemStatus() {
         <Ticket id={liveSession.session_id} facts={[
           ['Started', `${formatShortTime(liveSession.started_at)} UTC`],
           ['Video', liveSession.streaming === false ? 'Not reaching server' : 'Streaming'],
-          ['Languages', 'EN · AR'],
+          ['Languages', 'EN · AR · FR'],
           ['Kept for', '24 hours'],
         ]} />
       ) : (
@@ -103,7 +104,6 @@ export default function SystemStatus() {
                 <span>
                   <strong>{service.name}</strong>
                   <span className="service-desc">{details[service.key] ?? service.description}</span>
-                  <span className="label">{service.owner} · {service.endpoint}</span>
                 </span>
                 <StatusPill status={status[service.key]} />
               </li>

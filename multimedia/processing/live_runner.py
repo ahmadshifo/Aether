@@ -17,7 +17,11 @@ from .live_stream import RTSPFrameSource, StreamState
 from .pipeline import MultimediaPipeline, ProcessingResult
 
 
+# ---------- sampling ----------
+
+# Lets one picture per interval through.
 class MonotonicSampler:
+    # Keeps the interval.
     def __init__(self, interval=1):
         from .live_settings import positive
         positive(interval, "sample_interval", 1, 3600)
@@ -25,6 +29,7 @@ class MonotonicSampler:
         self.last = None
         self.seen = None
 
+    # True if this picture should be used.
     def accept(self, timestamp):
         import math
         if isinstance(timestamp, bool) or not isinstance(timestamp, (float, int)) or not math.isfinite(timestamp) or timestamp < 0:
@@ -38,6 +43,7 @@ class MonotonicSampler:
         return False
 
 
+# Counters for status.
 @dataclass
 class LiveCounters:
     sampled_frames: int = 0
@@ -54,10 +60,14 @@ class LiveCounters:
     stop_reason: str | None = None
 
 
+# ---------- runner ----------
+
+# One phone session: reads frames, samples them, sends them to the pipeline. Made by live_service.make_runner.
 class LiveMultimediaRunner:
     _registry = set()
     _registry_lock = threading.Lock()
 
+    # Keeps the source, pipeline and settings.
     def __init__(self, *, stream_source, pipeline, session_id=None, settings=None,
                  dry_run=True, clock=time.monotonic):
         self.session_id = as_uuid(stream_source.session_id if session_id is None else session_id, "session_id")
@@ -87,6 +97,7 @@ class LiveMultimediaRunner:
         self._workers = []
         self._used = False
 
+    # Makes sure only one runner per session runs.
     def _reserve(self):
         with self._registry_lock:
             if self._used or self.session_id in self._registry:
@@ -101,12 +112,14 @@ class LiveMultimediaRunner:
         self._coordinator.start()
         return self
 
+    # Asks the runner to stop.
     def stop(self, reason="manual"):
         with self._lock:
             if self.counters.stop_reason is None:
                 self.counters.stop_reason = reason
         self.stop_event.set()
 
+    # Waits until it has stopped.
     def wait(self, timeout=None):
         if self._coordinator is not None:
             self._coordinator.join(timeout)
@@ -114,10 +127,12 @@ class LiveMultimediaRunner:
                 raise TimeoutError("Live runner is still finishing its in-flight operation.")
         return self.snapshot()
 
+    # Runs in the current thread.
     def run(self):
         self._reserve()
         return self._run_reserved()
 
+    # Records a failure and stops.
     def _fail(self, stage, error):
         with self._lock:
             self.counters.error_type = type(error).__name__
@@ -126,6 +141,7 @@ class LiveMultimediaRunner:
             self.counters.stop_reason = "failure"
         self.stop_event.set()
 
+    # Puts a frame in the queue (drops the oldest).
     def _offer(self, frame):
         try:
             self.queue.put_nowait(frame)
@@ -139,6 +155,7 @@ class LiveMultimediaRunner:
             # One acquisition producer; only the analysis consumer can remove.
             self.queue.put_nowait(frame)
 
+    # Reading thread: frames from the stream into the queue.
     def _acquire(self):
         iterator = None
         try:
@@ -168,6 +185,7 @@ class LiveMultimediaRunner:
                 self._fail("capture_shutdown", error)
             self.acquisition_done.set()
 
+    # Sends one frame to the pipeline.
     def _analyze_frame(self, frame):
         started = self.clock()
         age = started - frame.monotonic_time
@@ -205,6 +223,7 @@ class LiveMultimediaRunner:
             if self.processing.selected_frames >= self.settings.max_accepted_frames:
                 self.stop("max_accepted_frames")
 
+    # Analysis thread: takes frames from the queue.
     def _analyze(self):
         next_start = self.clock()
         try:
@@ -227,6 +246,7 @@ class LiveMultimediaRunner:
         finally:
             self.stop("source_ended")
 
+    # Starts both threads and waits for the end.
     def _run_reserved(self):
         self._began = self.clock()
         self.state = StreamState.CONNECTING
@@ -273,6 +293,7 @@ class LiveMultimediaRunner:
                 self._registry.discard(self.session_id)
         return self.snapshot()
 
+    # Counters and state for status.
     def snapshot(self):
         from dataclasses import asdict
         with self._lock:
@@ -291,6 +312,7 @@ class LiveMultimediaRunner:
             return report
 
 
+# Command line: run on a stream by hand.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-id")

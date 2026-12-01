@@ -29,11 +29,18 @@ import org.webrtc.VideoCapturer;
 import org.webrtc.VideoFrame;
 import org.webrtc.YuvHelper;
 
+// Runs ARCore: sends colour frames to WebRTC and measures depth. Used by AetherDepthStream.
 public final class ArDepthCapturer implements VideoCapturer {
     public interface Ready { void accept(boolean hasColor); }
     public interface Snapshot { void accept(Map<String, Object> value); }
     private static final String TAG = "AetherDepth";
     private static final long COLOR_TIMEOUT_MS = 5000;
+    // ARCore normally delivers its first colour frame well within this. If not, fall back to the
+    // ordinary camera quickly instead of keeping the user waiting for the full freeze timeout.
+    private static final long FIRST_COLOR_TIMEOUT_MS = 2000;
+    // Time between camera updates. 66 ms capped the video at about 15 frames a second (13 measured on the
+    // laptop), which looked laggy; ARCore delivers 30, so check every 33 ms. Depth is still sampled every 100 ms.
+    static final long FRAME_INTERVAL_MS = 33;
     private final Runnable ended;
     private final Runnable update = this::update;
     private Context context;
@@ -105,7 +112,7 @@ public final class ArDepthCapturer implements VideoCapturer {
                 lastDepth = lastDepthCheck = lastFrame = 0;
                 observer.onCapturerStarted(true);
                 thread.post(update);
-                thread.postDelayed(noColor, COLOR_TIMEOUT_MS);
+                thread.postDelayed(noColor, FIRST_COLOR_TIMEOUT_MS);
             } catch (Exception error) {
                 // Missing Play Services for AR, unsupported camera, and denied camera access
                 // return control to the normal WebRTC camera without creating a second owner.
@@ -115,6 +122,7 @@ public final class ArDepthCapturer implements VideoCapturer {
         });
     }
 
+    // Calls back when colour frames arrive.
     public void awaitColor(Ready callback) {
         Handler thread = handler;
         if (thread == null || !thread.post(() -> {
@@ -123,12 +131,14 @@ public final class ArDepthCapturer implements VideoCapturer {
         })) callback.accept(false);
     }
 
+    // Reports readiness once.
     private void notifyReady(boolean value) {
         Ready listener = ready;
         ready = null;
         if (listener != null) listener.accept(value);
     }
 
+    // Takes a depth snapshot.
     public void snapshot(Snapshot callback) {
         Handler thread = handler;
         if (thread == null || !thread.post(() -> {
@@ -140,6 +150,7 @@ public final class ArDepthCapturer implements VideoCapturer {
         })) callback.accept(null);
     }
 
+    // Finishes a snapshot.
     private void finishSnapshot(Map<String, Object> value) {
         Snapshot listener = waitingSnapshot;
         if (listener == null) return;
@@ -148,6 +159,7 @@ public final class ArDepthCapturer implements VideoCapturer {
         listener.accept(value);
     }
 
+    // One ARCore update: colour frame + depth sample.
     private void update() {
         if (!running) return;
         long start = SystemClock.uptimeMillis();
@@ -180,13 +192,14 @@ public final class ArDepthCapturer implements VideoCapturer {
                     // The first RGB frame may arrive after tracking starts.
                 }
             }
-            handler.postAtTime(update, start + 66);
+            handler.postAtTime(update, start + FRAME_INTERVAL_MS);
         } catch (Exception error) {
             Log.w(TAG, "AR camera capture interrupted", error);
             fail();
         }
     }
 
+    // Measures centre and nearest distance from the depth image.
     private void sampleDepth(Frame frame, Image color, long now) {
         try (Image depth = frame.acquireRawDepthImage16Bits();
              Image confidence = frame.acquireRawDepthConfidenceImage()) {
@@ -219,10 +232,12 @@ public final class ArDepthCapturer implements VideoCapturer {
         }
     }
 
+    // Screen rotation in degrees.
     private int rotation() {
         return (sensorRotation - displayRotation * 90 + 360) % 360;
     }
 
+    // Updates how the camera image maps to the screen.
     private void updateDisplayGeometry() {
         WindowManager windows = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         Display display = windows.getDefaultDisplay();
@@ -234,6 +249,7 @@ public final class ArDepthCapturer implements VideoCapturer {
         displayRotation = orientation;
     }
 
+    // Sends a colour frame to WebRTC.
     private void sendColor(Image image, long timestamp) {
         width = image.getWidth();
         height = image.getHeight();
@@ -250,6 +266,7 @@ public final class ArDepthCapturer implements VideoCapturer {
         }
     }
 
+    // Copies one image plane.
     private static void copyPlane(Image.Plane plane, ByteBuffer dest, int destStride, int w, int h) {
         ByteBuffer source = plane.getBuffer().slice();
         int stride = plane.getRowStride(), pixel = plane.getPixelStride();
@@ -263,12 +280,14 @@ public final class ArDepthCapturer implements VideoCapturer {
         }
     }
 
+    // Reports a failure.
     private void fail() {
         boolean notifyEnd = running && hasColor;
         closeSession();
         if (notifyEnd) ended.run();
     }
 
+    // Closes ARCore.
     private void closeSession() {
         handler.removeCallbacks(update);
         handler.removeCallbacks(noColor);
@@ -297,6 +316,8 @@ public final class ArDepthCapturer implements VideoCapturer {
         Handler thread = handler;
         if (thread != null) ThreadUtils.invokeAtFrontUninterruptibly(thread, this::closeSession);
     }
+
+    // Stops for good.
     public void retire() {
         retired = true;
         Handler thread = handler;

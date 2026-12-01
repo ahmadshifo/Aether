@@ -6,11 +6,13 @@ import { parseAnswer } from '../services/teamApi.ts';
 import type { Entry } from '../shared/types';
 import { parseHistoryLocation } from './historyLocation.ts';
 
+// One question as the server sends it.
 type ServerQuestion = {
   question_id: string; session_id: string; asked_at: string; question: string; answer: string;
   language: string; uncertain?: boolean; evidence_frame_ids?: string[]; demo?: boolean; location?: unknown;
 };
 
+// Server question -> phone history entry.
 export function toEntry(q: ServerQuestion): Entry | null {
   if (!q || typeof q.question_id !== 'string' || typeof q.session_id !== 'string' || typeof q.question !== 'string'
     || q.demo === true || typeof q.answer !== 'string' || !['en', 'ar', 'fr'].includes(q.language) || !Number.isFinite(Date.parse(q.asked_at))
@@ -22,8 +24,12 @@ export function toEntry(q: ServerQuestion): Entry | null {
     language, createdAt: new Date(q.asked_at).toISOString(), provenance: 'server', input: 'speech', uncertain: q.uncertain!, evidenceFrameIds: [...new Set(q.evidence_frame_ids!)], ...(location ? { location } : {}) };
 }
 
+// One page of server history.
 export type HistoryPage = { entries: Entry[]; nextCursor: string | null; demo: boolean };
+
+// GET/DELETE /api/v1/questions. Used by historySync.ts.
 export function createHistoryApi(origin: string, fetcher: typeof fetch, unauthorized: () => void = () => {}) {
+  // One request.
   async function request(suffix: string, method: 'GET' | 'DELETE', signal: AbortSignal) {
     const response = await boundedFetch(`${origin}/api/v1/questions${suffix}`, {
       method, signal, credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' },
@@ -54,6 +60,7 @@ export function createHistoryApi(origin: string, fetcher: typeof fetch, unauthor
   };
 }
 // Compatibility for the command-line integration verifier.
+// Used by the team check script.
 export async function fetchServerHistory(origin: string, fetcher: typeof fetch, limit = 50): Promise<{ entries: Entry[]; demo: boolean } | null> {
   try { const page = await createHistoryApi(origin, fetcher).page(null, new AbortController().signal, limit); return page.demo ? null : page; }
   catch { return null; }

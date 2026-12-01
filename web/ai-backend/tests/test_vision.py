@@ -106,7 +106,8 @@ class BlockedCameraTests(unittest.TestCase):
     @patch.object(vision_provider, "configured", lambda: True)
     def test_a_clear_lens_is_described_as_usual(self):
         with patch.object(vision_provider, "ask", return_value=("A closed door straight ahead.", False)):
-            result = assistant.answer("what's in front of me", "en", "s", self.Memory(None), wait=0)
+            result = assistant.answer("what's in front of me", "en", "s", self.Memory(None),
+                                      asked_at=NOW - timedelta(seconds=2), wait=0)
         self.assertEqual(result.text, "A closed door straight ahead.")
 
     def test_the_ai_is_told_the_exact_blocked_sentence_and_to_give_states_and_sides(self):
@@ -114,6 +115,62 @@ class BlockedCameraTests(unittest.TestCase):
         self.assertIn("There is something blocking my view. Please remove it from the front of the camera.", instructions)
         self.assertIn("open, closed or half open", instructions)
         self.assertIn("tipped over", instructions)
+
+
+class TransportRecoveryTests(unittest.TestCase):
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_transient_timeout_retries_inside_remaining_budget(self):
+        with patch.object(vision_provider, "_post", side_effect=[TimeoutError(), reply("Blue.")]) as post, \
+             patch.object(vision_provider.time, "monotonic", side_effect=[0, 0, 21, 21]):
+            self.assertEqual(vision_provider.ask("color", "en", [(b"synthetic", 0)]), ("Blue.", False))
+        self.assertEqual([call.args[-1] for call in post.call_args_list], [20, 9])
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_transport_failure_does_not_retry_forever(self):
+        with patch.object(vision_provider, "_post", side_effect=TimeoutError()) as post:
+            with self.assertRaises(VisionUnavailable):
+                vision_provider.ask("color", "en", [(b"synthetic", 0)])
+        self.assertEqual(post.call_count, 2)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
+    @patch.object(vision_provider, "configured", lambda: True)
+    def test_quota_is_not_retried(self):
+        import io
+        from urllib.error import HTTPError
+        with patch.object(vision_provider, "_post", side_effect=HTTPError("private", 429, "limit", {}, io.BytesIO(b"limit"))) as post:
+            with self.assertRaises(VisionUnavailable) as error:
+                vision_provider.ask("color", "en", [(b"synthetic", 0)])
+        self.assertEqual(error.exception.reason, "quota")
+        self.assertEqual(post.call_count, 1)
+
+
+class SlowGeminiTests(unittest.TestCase):
+    """A slow Gemini reply gets a backup copy; the first answer back is spoken."""
+
+    def test_slow_first_request_is_beaten_by_the_backup(self):
+        import threading
+        release = threading.Event()
+        calls = []
+
+        def post(model, key, body, timeout):
+            calls.append(timeout)
+            if len(calls) == 1:
+                release.wait(5)  # the first copy hangs like a busy Google server
+                return reply("Late.")
+            return reply("A closed door straight ahead.")
+
+        with patch.object(vision_provider, "HEDGE_SECONDS", 0.05), patch.object(vision_provider, "_post", side_effect=post),                 patch.dict("os.environ", {"GEMINI_API_KEY": "test", "AI_PROVIDER": "gemini"}):
+            answer, _ = vision_provider.ask("What is ahead?", "en", [(b"jpeg", 0.5)])
+        release.set()
+        self.assertEqual(answer, "A closed door straight ahead.")
+        self.assertEqual(len(calls), 2)
+
+    def test_fast_answer_sends_only_one_request(self):
+        with patch.object(vision_provider, "_post", return_value=reply("Blue.")) as post,                 patch.dict("os.environ", {"GEMINI_API_KEY": "test", "AI_PROVIDER": "gemini"}):
+            self.assertEqual(vision_provider.ask("Colour?", "en", [(b"jpeg", 0.5)])[0], "Blue.")
+        self.assertEqual(post.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ router = APIRouter(prefix="/api/v1", tags=["ask"])
 log = logging.getLogger("ai.ask")
 
 
+# ---------- shapes ----------
+
+# Body of POST /ask from the phone (question, language, optional depth and place).
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: uuid.UUID
@@ -39,6 +42,7 @@ class AskRequest(BaseModel):
     depth: DepthSnapshot | None = None
 
 
+# What /ask sends back to the phone.
 class AskResponse(BaseModel):
     question_id: uuid.UUID
     answer: str
@@ -48,10 +52,14 @@ class AskResponse(BaseModel):
     location: HistoryLocation | None = None
 
 
+# ---------- helpers ----------
+
+# A MemoryClient carrying this request's login cookie. Used by ask().
 def memory_client(request: Request) -> MemoryClient:
     return MemoryClient(request.headers.get("cookie"))
 
 
+# 403 if the session belongs to another account. Used by ask() and obstacle.py.
 def _check_session_owner(session_id: str, user_id: str) -> None:
     with closing(_connect()) as conn, conn.cursor() as cur:
         cur.execute("SELECT user_id FROM sessions WHERE session_id = %s", (session_id,))
@@ -60,6 +68,9 @@ def _check_session_owner(session_id: str, user_id: str) -> None:
         raise ApiError(403, "session_not_yours", "This camera session belongs to another account.")
 
 
+# ---------- route ----------
+
+# POST /api/v1/ask: the phone's spoken question. Answers, saves it to history, keeps its frames.
 @router.post("/ask", response_model=AskResponse)
 def ask(body: AskRequest, user_id: str = Depends(signed_in_user_id),
         memory: MemoryClient = Depends(memory_client), request: Request = None) -> AskResponse:

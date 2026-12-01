@@ -35,46 +35,61 @@ objects=[], caption='', uncertain=true. Do not fabricate coordinates or confiden
 """
 
 
+# ---------- errors ----------
+
+# Base of the vision errors.
 class VisionError(RuntimeError):
     """A failed operation, distinct from a successful uncertain analysis."""
 
 
+# No key or bad settings.
 class VisionConfigurationError(VisionError):
     pass
 
 
+# The key was refused.
 class VisionAuthenticationError(VisionError):
     pass
 
 
+# Network failure.
 class VisionNetworkError(VisionError):
     pass
 
 
+# Took too long.
 class VisionTimeoutError(VisionError):
     pass
 
 
+# Too many requests.
 class VisionRateLimitError(VisionError):
     pass
 
 
+# The model failed.
 class VisionModelError(VisionError):
     pass
 
 
+# Unreadable reply.
 class VisionResponseError(VisionError):
     pass
 
 
+# The model refused.
 class VisionRefusalError(VisionResponseError):
     pass
 
 
+# The reply was cut off.
 class VisionIncompleteError(VisionResponseError):
     pass
 
 
+# ---------- results ----------
+
+# The structured reply.
 class _VisualContent(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     objects: list[str]
@@ -82,6 +97,7 @@ class _VisualContent(BaseModel):
     uncertain: bool
 
 
+# Objects, caption and whether it is unsure.
 @dataclass(frozen=True)
 class VisionResult:
     objects: list[str]
@@ -90,6 +106,7 @@ class VisionResult:
     uncertain: bool
 
 
+# Used by parse_analysis.
 def normalize_objects(labels: list[str]) -> list[str]:
     """Trim, lowercase, and deduplicate labels while preserving first-seen order."""
     if not isinstance(labels, list) or any(not isinstance(label, str) for label in labels):
@@ -104,6 +121,7 @@ def normalize_objects(labels: list[str]) -> list[str]:
     return normalized
 
 
+# Used by VisionService.
 def parse_analysis(response: Response, model: str) -> VisionResult:
     """Validate all output messages, allowing reasoning before structured text."""
     try:
@@ -137,6 +155,9 @@ def parse_analysis(response: Response, model: str) -> VisionResult:
     return VisionResult(normalize_objects(content.objects), content.caption.strip(), model, content.uncertain)
 
 
+# ---------- service ----------
+
+# OpenAI vision for captions and objects of saved frames. Used by the pipeline.
 class VisionService:
     """Analyze exactly one image per explicit call; no implicit scans or OCR.
 
@@ -145,6 +166,7 @@ class VisionService:
     caller-owned. with_options disables SDK retries even on injected clients.
     """
 
+    # Keeps the key, model and limits.
     def __init__(self, client=None, model: str | None = None, timeout_seconds: float = 30.0):
         try:
             settings = dotenv_values(ENV_FILE, interpolate=False)
@@ -166,6 +188,7 @@ class VisionService:
         self._api_key = os.environ.get("OPENAI_API_KEY", settings.get("OPENAI_API_KEY"))
         self._client = client
 
+    # One image -> objects and caption.
     def analyze_image(self, image: np.ndarray) -> VisionResult:
         data_url = image_to_data_url(image)
         if self._client is None and (not self._api_key or not self._api_key.strip()):
@@ -194,6 +217,7 @@ class VisionService:
             raise VisionError("OpenAI vision request failed; provider details were suppressed.") from None
         return parse_analysis(response, self.model)
 
+    # One HTTP call.
     def _request(self, client, data_url: str) -> Response:
         return client.with_options(max_retries=0).responses.create(
             model=self.model,
@@ -210,6 +234,7 @@ class VisionService:
         )
 
 
+# Command line: analyze an image.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)

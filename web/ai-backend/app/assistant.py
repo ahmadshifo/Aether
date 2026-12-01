@@ -3,8 +3,8 @@
 Questions about the past ("what did I ask earlier?", "where did I see my keys?") are answered from the
 user's own last 24 hours instead (app/history_answer.py: past questions and answers plus saved frame captions).
 
-For everything else the assistant finds the frames that show what the question is about (one from just before the question,
-one from a few seconds after), sends them to the vision AI (app/vision_provider.py, Google Gemini) and
+For everything else the assistant waits for a camera frame captured after the question,
+sends it to the vision AI (app/vision_provider.py, Google Gemini) and
 returns one short answer. Without frames, or when the AI is not set up or fails, it says so honestly and
 marks the answer uncertain; it never answers from nothing. The frames are kept as evidence either way, so
 the question, answer and images appear in the history.
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app import depth as metric_depth
-from app import history_answer, vision_provider
+from app import history_answer, vision_provider, local_ocr
 from app.memory_client import MemoryClient, MemoryUnavailable
 from app.summary import topic_of
 from app.vision_provider import VisionUnavailable
@@ -29,7 +29,7 @@ log = logging.getLogger("ai.assistant")
 # A bare "before" or "today" is not enough: "what's before me?", "is a car coming before I cross?" and
 # "read today's menu" are about the camera now. Past questions still match "did I ...", "earlier", "ago"...
 HISTORY_WORDS = re.compile(
-    r"\b(earlier|ago|remember|this morning|yesterday|last time|previously|where (did|was)|before (that|now)|"
+    r"\b(earlier|ago|remember|this morning|yesterday|last time|previously|what was in ?front( of me)?|where (did|was)|before (that|now)|"
     r"did i (ask|see|leave|put)|what did you (say|tell)|did you (say|tell)|have i (seen|asked|been)|"
     r"my (history|questions)|last question)\b|"
     r"(سابق|سابقا|سابقًا|تذكر|أين كان|من قبل|مبارح|امبارح|البارحة|شو سألت|ماذا سألت|وين حطيت|وين شفت|أين رأيت|شو قلتلي|ماذا قلت لي)|"
@@ -39,13 +39,14 @@ RECENT_WORDS = re.compile(r"\b(just|passed|last|recently|a moment|behind me|went
                           r"(للتو|مررت|قبل قليل|خلفي|الأخير)", re.IGNORECASE)
 LIMITS = {"latest": 2, "recent": 3, "history": 3}
 # "What's in front of me" waits this long after the question, so the camera can settle on what the user
-# means and the answer sees the view from after the question as well as just before it.
-AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "3"))
-LATEST_POOL = 10  # latest frames looked at when choosing one from after and one from before the question
+# means. The check loop below then waits for a frame taken after the question, so a longer fixed wait only
+# added delay (it was 3 s).
+AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "1"))
+LATEST_POOL = 10  # candidates checked for a new frame after this question
 # Right after Start the first frames need several seconds to arrive (stream online, then picked up and read).
 # If none are there yet, keep checking this much longer before saying the camera shows nothing.
 STARTUP_SECONDS = float(os.getenv("ASK_STARTUP_WAIT_SECONDS", "8"))
-CHECK_EVERY = 1.0
+CHECK_EVERY = 0.5  # how often to look for a frame taken after the question
 
 ANSWERS = {
     "en": {
@@ -77,6 +78,9 @@ ANSWERS = {
 CANE_WORDS = re.compile(r"cane|guide|عصا|مرشد|canne", re.IGNORECASE)
 
 
+# ---------- answer shape ----------
+
+# One answer: text, unsure flag, evidence frame IDs and which mode found them. Returned to routes.py /ask.
 @dataclass(frozen=True)
 class Answer:
     text: str
@@ -85,6 +89,9 @@ class Answer:
     mode: str
 
 
+# ---------- finding the right pictures ----------
+
+# Picks latest / recent / history from the question's words. Used by answer() and history_answer.py.
 def choose_mode(question: str) -> str:
     if HISTORY_WORDS.search(question):
         return "history"
@@ -93,6 +100,7 @@ def choose_mode(question: str) -> str:
     return "latest"
 
 
+# The time a frame was taken, or None. Used by fresh_camera_frames and _pictures.
 def _captured(frame: dict) -> datetime | None:
     try:
         return datetime.fromisoformat(str(frame["captured_at"]).replace("Z", "+00:00"))
@@ -100,25 +108,22 @@ def _captured(frame: dict) -> datetime | None:
         return None
 
 
-def before_and_after(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
-    """The newest view from after the question, then the last view from before it, then any newer others."""
-    dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None),
+# Keeps only the newest frame taken after the question. Used by find_evidence.
+def fresh_camera_frames(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
+    """Current-view evidence must have arrived after this question, never an earlier scene."""
+    dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None
+                    and when.tzinfo is not None and when >= asked_at),
                    key=lambda pair: pair[0], reverse=True)
-    after = next((frame for when, frame in dated if when > asked_at), None)
-    before = next((frame for when, frame in dated if when <= asked_at), None)
-    chosen = [frame for frame in (after, before) if frame is not None]
-    for _, frame in dated:
-        if len(chosen) >= limit:
-            break
-        if frame not in chosen:
-            chosen.append(frame)
-    return chosen[:limit]
+    # One newest picture avoids mixing objects from different places while the
+    # user is moving. Recent/history questions retain their multiple pictures.
+    return [frame for _, frame in dated[:min(1, limit)]]
 
 
+# Asks the multimedia service for frames, waiting a little for a fresh one. Used by answer().
 def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at: datetime | None = None,
                   wait: float = 0.0, sleep=time.sleep, startup: float = 0.0,
                   clock=time.monotonic) -> tuple[str, list[dict]]:
-    """Frames for the question. A mode that finds nothing falls back to the last 2 minutes."""
+    """Wait for fresh camera evidence; only questions about the past may use older views."""
     mode = choose_mode(question)
     if mode == "latest":
         asked_at = asked_at or datetime.now(UTC)
@@ -126,17 +131,20 @@ def find_evidence(memory: MemoryClient, session_id: str, question: str, asked_at
             sleep(wait)
         deadline = clock() + startup
         while True:
-            frames = before_and_after(memory.search(session_id, question, mode, LATEST_POOL), asked_at, LIMITS[mode])
+            frames = fresh_camera_frames(memory.search(session_id, question, mode, LATEST_POOL), asked_at, LIMITS[mode])
             if frames or clock() >= deadline:
                 break
             sleep(CHECK_EVERY)  # the session's first frames have not arrived yet
     else:
         frames = memory.search(session_id, question, mode, LIMITS[mode])
-    if not frames and mode != "recent":
+    if not frames and mode == "history":
         mode, frames = "recent", memory.search(session_id, question, "recent", LIMITS["recent"])
     return mode, frames
 
 
+# ---------- describing the pictures ----------
+
+# Downloads each frame's JPEG with its age. Used by describe().
 def _pictures(memory: MemoryClient, frames: list[dict], now: datetime) -> list[tuple[bytes, float]]:
     """The frames' JPEGs with how many seconds ago each was taken. A frame that is already gone is skipped."""
     pictures = []
@@ -148,13 +156,14 @@ def _pictures(memory: MemoryClient, frames: list[dict], now: datetime) -> list[t
     return pictures
 
 
+# Sends the question and pictures to Gemini (or local OCR for reading) and returns the answer. Used by answer().
 def describe(question: str, language: str, frames: list[dict], memory: MemoryClient | None = None,
              now: datetime | None = None, measured: tuple[bytes, str] | None = None) -> tuple[str, bool]:
     """One short answer about the frames, or an honest message when that isn't possible."""
     copy = ANSWERS[language]
     if not frames:
         return copy["none"], True
-    if memory is None or not vision_provider.configured():
+    if memory is None or (not local_ocr.is_reading(question) and not vision_provider.configured()):
         return copy["frames"], True
     try:
         pictures = _pictures(memory, frames, now or datetime.now(UTC))
@@ -163,6 +172,8 @@ def describe(question: str, language: str, frames: list[dict], memory: MemoryCli
         return copy["offline"], True
     if not pictures:
         return copy["none"], True
+    if local_ocr.is_reading(question):
+        return local_ocr.read(pictures[0][0], language)
     try:
         text, uncertain = vision_provider.ask(question, language, pictures, measured) if measured else \
             vision_provider.ask(question, language, pictures)
@@ -175,6 +186,7 @@ def describe(question: str, language: str, frames: list[dict], memory: MemoryCli
     return text, uncertain
 
 
+# True while the lens is covered. Used by answer() to say so instead of describing old pictures.
 def camera_blocked(memory: MemoryClient, session_id: str) -> bool:
     """True while the live picture is almost black (a finger or object over the lens, phone face down).
     Such frames are never used as evidence, so without this the user would only hear "I can't see anything"."""
@@ -184,6 +196,9 @@ def camera_blocked(memory: MemoryClient, session_id: str) -> bool:
         return False
 
 
+# ---------- main entry ----------
+
+# Answers one phone question: history, distance or camera. Called by POST /api/v1/ask in routes.py.
 def answer(question: str, language: str, session_id: str, memory: MemoryClient | None = None,
            asked_at: datetime | None = None, wait: float | None = None, user_id: str | None = None,
            depth: metric_depth.DepthSnapshot | None = None) -> Answer:
@@ -206,7 +221,7 @@ def answer(question: str, language: str, session_id: str, memory: MemoryClient |
     # describing older pictures from before it was covered.
     if mode in ("latest", "recent") and camera_blocked(memory, session_id):
         return Answer(vision_provider.BLOCKED[language], True, [frame["frame_id"] for frame in frames], mode)
-    # "What's in front of me?" with a fresh depth snapshot: the answer also says how far the centre object is.
+    # Any question about the current view with a fresh depth snapshot: the answer also says how far the centre object is.
     measured = metric_depth.measured_picture(question, language, depth, asked_at or datetime.now(UTC)) \
         if mode == "latest" else None
     text, uncertain = describe(question, language, frames, memory, measured=measured) if measured else \
