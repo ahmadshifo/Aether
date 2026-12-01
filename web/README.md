@@ -45,9 +45,7 @@ from `.env.example`. The values that matter most:
 
 | Setting | Meaning |
 | --- | --- |
-| `AI_PROVIDER` | `gemini` (default) or `openai` |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini key and model (`gemini-3.1-flash-lite`) |
-| `OPENAI_API_KEY`, `OPENAI_VISION_MODEL` | Only when `AI_PROVIDER=openai` |
 | `MULTIMEDIA_API_URL` | Multimedia API, `http://127.0.0.1:8003` |
 | `MYSQL_*` | The shared MySQL (Docker, port 3307). If empty, the root `.env` is used |
 | `JWT_SECRET` | Long random value that stays the same between restarts |

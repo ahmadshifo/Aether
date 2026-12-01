@@ -8,7 +8,7 @@ import type { Language } from '../shared/types.ts';
 // ---------- command names ----------
 
 // Every voice command the assistant understands. Handled in controller.ts command().
-export type Command = 'sos' | 'cancel' | 'repeat' | 'call' | 'battery' | 'internet' | 'time' | 'date' | 'examples' | 'slower' | 'faster' | 'where';
+export type Command = 'sos' | 'cancel' | 'repeat' | 'call' | 'battery' | 'internet' | 'time' | 'date' | 'examples' | 'slower' | 'faster' | 'where' | 'narrateOn' | 'narrateOff';
 
 // A plain phone call (not an emergency): "call Mom" / "اتصل بأحمد" / "appelle Marie". The last group is the name.
 const CALL_EN = /^(please )?call (.{1,40})$/;
@@ -41,6 +41,13 @@ const PATTERNS: [Command, RegExp][] = [
   ['where', /^(where am i|where are we|what'?s my (location|address)|what is my (location|address)|tell me where i am|tell me my location|which street am i on|what street am i on|which street is this|what street is this)( now| right now)?( please)?$/],
   ['where', /^(وين أنا|وين انا|أين أنا|اين انا|وين صرت|وين صرنا|وين نحنا|أين نحن|شو موقعي|ما هو موقعي|ما موقعي|وين موقعي|بأي شارع أنا|بأي شارع انا|في أي شارع أنا|شو هالشارع|شو اسم هالشارع)( هلق| هلأ| الآن)?$/],
   ['where', /^(où suis-je|ou suis-je|où je suis|ou je suis|je suis où|je suis ou|où est-ce que je suis|où sommes-nous|on est où|quelle est ma position|quelle est mon adresse|dans quelle rue (suis-je|je suis)|c'est quelle rue)( maintenant)?( s'il te plaît| s'il vous plaît)?$/],
+  // Live narration: short unprompted notes about what is new ahead, until "stop narration" (controller.ts).
+  ['narrateOn', /^(please )?(start |turn on |begin )?(narration|narrating|live narration|guide mode)( on)?( please)?$|^(please )?(narrate|guide me|keep telling me what'?s (around|ahead|in front)( of me)?|tell me what'?s around( me)?( as i walk)?)( please)?$/],
+  ['narrateOn', /^(ابدأ|ابدا|شغل|شغّل)? ?(الوصف المباشر|الوصف|السرد|التوجيه)$|^(احكيلي|خبرني|قلي) (شو في حولي|شو في قدامي وأنا ماشي|كل شي حولي)$|^(دلني|دلّني|وجهني|وجّهني)$/],
+  ['narrateOn', /^(commence|démarre|demarre|lance|active) (la )?(narration|description en direct)$|^(guide-moi|guide moi|décris en continu|decris en continu|dis-moi ce qu'il y a autour( de moi)?)( s'il te plaît)?$/],
+  ['narrateOff', /^(please )?(stop|end|turn off|pause|quit) (the )?(narration|narrating|guide mode|guiding)( please)?$|^(narration|guide mode) off$|^stop narrate$/],
+  ['narrateOff', /^(وقف|أوقف|اوقف|طفي|اطفي|سكر) (الوصف المباشر|الوصف|السرد|التوجيه)$/],
+  ['narrateOff', /^(arrête|arrete|stoppe|coupe|désactive|desactive) (la )?(narration|description en direct)$/],
   // Reading speed.
   ['slower', /^(please )?((speak|talk|read) )?(more )?(slower|slowly)( please)?$|^slow down( please)?$|^too fast$/],
   ['slower', /^((احكي|تكلم|اقرأ|إقرأ) )?(أبطأ|ابطأ|على مهل|ع مهل|بشويش|شوي شوي|أبطأ شوي)( من فضلك)?$/],
@@ -223,8 +230,15 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosFailedNoNumber: "I couldn't send the alert and no emergency number is saved. Please call for help.",
     cameraOffQuestion: 'The camera is off.',
     nothingToRepeat: "There's no answer to repeat yet.",
+    narrationOn: "Narration on. I'll tell you what's new ahead. Say stop narration to end it.",
+    narrationOff: 'Narration off.',
+    narrationAlreadyOn: 'Narration is already on.',
+    narrationNoCamera: 'Narration needs the camera. Turn the camera on first.',
+    narrationLimit: "Narration stopped: today's AI limit is reached.",
+    narrationTimeout: 'Narration stopped after 10 minutes. Say start narration to continue.',
+    narrationUnavailable: "Narration isn't available on this server.",
     note: 'Message from your caregiver: {text}',
-    examples: 'You can ask: What is in front of me? What does this say? What colour is this? Is the way clear? Where are my keys? What did I ask earlier? You can also say: where am I, read it again, speak slower, what time is it, what is my battery, am I connected, or I need help.',
+    examples: 'You can ask: What is in front of me? What does this say? What colour is this? Is the way clear? Where are my keys? What did I ask earlier? You can also say: where am I, start narration, read it again, speak slower, what time is it, what is my battery, am I connected, or I need help.',
     slower: "Okay, I'll speak slower.", faster: "Okay, I'll speak faster.",
     slowest: "This is already the slowest I can speak.", fastest: "This is already the fastest I can speak.",
     pausedLabel: 'Camera paused.',
@@ -247,6 +261,13 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosFailedNoNumber: 'لم أستطع إرسال التنبيه ولا يوجد رقم طوارئ محفوظ. اطلب المساعدة من فضلك.',
     cameraOffQuestion: 'الكاميرا مطفأة.',
     nothingToRepeat: 'لا توجد إجابة لإعادتها بعد.',
+    narrationOn: 'بدأ الوصف المباشر. سأخبرك بما هو جديد أمامك. قل وقف الوصف لإنهائه.',
+    narrationOff: 'توقف الوصف المباشر.',
+    narrationAlreadyOn: 'الوصف المباشر يعمل بالفعل.',
+    narrationNoCamera: 'الوصف المباشر يحتاج الكاميرا. شغّل الكاميرا أولاً.',
+    narrationLimit: 'توقف الوصف المباشر: وصلنا إلى حد الذكاء الاصطناعي لهذا اليوم.',
+    narrationTimeout: 'توقف الوصف المباشر بعد 10 دقائق. قل ابدأ الوصف للمتابعة.',
+    narrationUnavailable: 'الوصف المباشر غير متاح على هذا الخادم.',
     note: 'رسالة من مرافقك: {text}',
     examples: 'يمكنك أن تسأل: شو في قدامي؟ شو مكتوب هون؟ شو لون هيدا؟ هل الطريق فاضي؟ وين مفاتيحي؟ شو سألت قبل؟ ويمكنك أن تقول: وين أنا، عيد، احكي أبطأ، قديش الساعة، قديش البطارية، في انترنت، أو ساعدني.',
     slower: 'حسنًا، سأتكلم أبطأ.', faster: 'حسنًا، سأتكلم أسرع.',
@@ -271,6 +292,13 @@ export const commandCopy: Record<Language, Record<string, string>> = {
     sosFailedNoNumber: "Je n'ai pas pu envoyer l'alerte et aucun numéro d'urgence n'est enregistré. Appelez à l'aide, s'il vous plaît.",
     cameraOffQuestion: "La caméra est éteinte.",
     nothingToRepeat: "Il n'y a pas encore de réponse à répéter.",
+    narrationOn: "Narration activée. Je vous dirai ce qui est nouveau devant vous. Dites arrête la narration pour la terminer.",
+    narrationOff: 'Narration arrêtée.',
+    narrationAlreadyOn: 'La narration est déjà activée.',
+    narrationNoCamera: "La narration a besoin de la caméra. Allumez d'abord la caméra.",
+    narrationLimit: "Narration arrêtée : la limite d'IA du jour est atteinte.",
+    narrationTimeout: 'Narration arrêtée après 10 minutes. Dites commence la narration pour continuer.',
+    narrationUnavailable: "La narration n'est pas disponible sur ce serveur.",
     note: 'Message de votre aidant : {text}',
     examples: "Vous pouvez demander : qu'est-ce qu'il y a devant moi ? Qu'est-ce qui est écrit ? De quelle couleur est ceci ? Le chemin est-il libre ? Où sont mes clés ? Qu'est-ce que j'ai demandé tout à l'heure ? Vous pouvez aussi dire : où suis-je, répète, parle plus lentement, quelle heure est-il, ma batterie, suis-je connecté, ou au secours.",
     slower: "D'accord, je vais parler plus lentement.", faster: "D'accord, je vais parler plus vite.",

@@ -101,6 +101,8 @@ export function Account({ auth, session, endpoints, saveEndpoints, changeLanguag
       publish: (handle, id, state) => nativePublisher(handle, `${endpoints.media}/live/${id}/whip`, state,
         () => api.mediaToken(id, new AbortController().signal)), register: (action, id) => registry.request(action, id),
       obstacle: (request, signal) => api.obstacle(request, signal),
+      narrate: (request, signal) => api.narrate(request, signal),
+      narrationStopped: sessionId => api.narrationStopped(sessionId),
       keepAwake: active => {
         const g = ++wakeGeneration;
         if (wakeTag) void KeepAwake.deactivateKeepAwake(wakeTag);

@@ -2,7 +2,7 @@
 // - SOS number: GET/PUT /api/v1/settings
 // - Camera alerts: GET /api/v1/alerts (dark, frozen, no pictures, phone disconnected, memory down)
 // - SOS alerts: GET /api/v1/sos, POST /api/v1/sos/{alert_id}/ack ("I'm on it")
-// - Daily summary: GET /api/v1/summary?tz_offset=<minutes>
+// - Daily summary: GET /api/v1/summary?tz_offset=<minutes>, and the AI paragraph: GET /api/v1/summary/story
 // - Phone battery: GET /api/v1/device
 
 // Calls the AI backend's safety routes and throws its error message.
@@ -59,5 +59,12 @@ export const safetyClient = {
   // GET /api/v1/summary. Used by DailySummary.jsx.
   summary() {
     return request(`/api/v1/summary?tz_offset=${new Date().getTimezoneOffset()}`);
+  },
+
+  // Today written as a short paragraph by the AI, in en / ar / fr: {story, status, written_at}.
+  // The server rewrites it only when something new happened, so polling it is cheap.
+  // GET /api/v1/summary/story. Used by DailySummary.jsx.
+  summaryStory(language) {
+    return request(`/api/v1/summary/story?tz_offset=${new Date().getTimezoneOffset()}&language=${encodeURIComponent(language)}`);
   },
 };

@@ -373,3 +373,37 @@ Record the date, owner, affected services, reason, and approved new contract ver
   `MULTIMEDIA_API_PORT`; nothing read them (`api/settings.py` reads `API_HOST`/`API_PORT`).
 - Kept on purpose: multimedia's OpenAI settings. Its embedding model (`text-embedding-3-small`, not a chat
   model) is the only way to turn on search by meaning; empty key = off, as today.
+
+## 2026-12-01 - Gemini only: OpenAI removed, search by meaning on Gemini (Member 2; multimedia part needs ahmadshifo)
+
+- Mhmd's decision: the project uses only the Gemini key (OpenAI API needs separate paid credit).
+- **Multimedia (needs ahmadshifo's approval):** search vectors now come from Gemini `gemini-embedding-001`
+  at 1536 dimensions (`processing/embedding_service.py`, same `GEMINI_API_KEY`). Frames are embedded as
+  `RETRIEVAL_DOCUMENT`, questions as `RETRIEVAL_QUERY`. `EMBEDDING_MODEL` and the `frames_embedding_model_valid`
+  rule now name `gemini-embedding-001`; `python -m database.connection --init` (run by `npm start`) swaps the old
+  rule on an existing database and clears only old OpenAI vectors, never frames. Captions/objects are Gemini only
+  (`object_detector.py` keeps the shared pieces; the OpenAI class is gone; the `pipeline`/`live_runner` command
+  lines use `gemini_vision.from_settings()`). Live memory treats a failed search vector like a failed caption:
+  the frame is still saved, without a vector (`best_effort`). `openai` removed from both requirements files.
+- **Mobile (needs Hassan's approval):** `scripts/team-stack.mjs` passes `GEMINI_API_KEY` instead of `OPENAI_API_KEY`.
+- No API contract change.
+
+## 2026-12-01 - AI-written daily summary (Member 2)
+
+- New `GET /api/v1/summary/story?tz_offset=&language=en|ar|fr` -> `{story, status, written_at}`
+  (`web/ai-backend/app/daily_story.py`). Gemini writes 3-5 sentences from today's questions/answers, saved frame
+  captions/objects/text and the day's counts; never names people, never says "safe". Rewritten only when
+  something new happened and at most every 5 minutes (quota). Dashboard: "Today, in words" on the Overview
+  card with EN/AR/FR (Arabic right-to-left). Additive: `api-v1.yaml` should list it.
+
+## 2026-12-01 - Live narration / unprompted warnings (Member 2; phone part needs Hassan's approval)
+
+- New `POST /api/v1/narration {session_id, language}` -> `{say, reason}` and `DELETE /api/v1/narration/{session_id}`
+  (`web/ai-backend/app/narration.py`). Uses the newest live frame (latest search, no AI call), asks Gemini only
+  when the view changed (at most every 5 s, a still view every 30 s, never right after an obstacle warning),
+  and drops repeats. Hazards first, then signs, then landmarks; never "safe"; never who a person is.
+- **Mobile (needs Hassan's approval):** voice commands "start narration" / "stop narration" (EN/AR/FR) in
+  `src/voice/commands.ts`; the loop in `src/session/controller.ts` asks every 3 s, speaks only while listening
+  (never over the user, an answer, a call or an SOS), stops on camera off, session end, the daily AI limit or
+  after 10 minutes; `teamApi.narrate` / `narrationStopped`; wired in `screens/Account.tsx`. JS only: no new
+  native module, so an app reload is enough (no new APK).

@@ -93,7 +93,7 @@ def test_saved_text_is_redacted_with_the_image():
 
 def test_reading_text_needs_no_cloud_key(monkeypatch):
     from processing import live_service
-    keys = {"OCR_SERVICE_URL": "m", "OPENAI_API_KEY": ""}
+    keys = {"OCR_SERVICE_URL": "m", "GEMINI_API_KEY": ""}
     monkeypatch.setattr(live_service, "setting", lambda name, default: keys.get(name, default))
     ocr, vision, embedding, real = live_service.analysis_services()
     assert type(ocr).__name__ == "OCRService" and isinstance(vision, live_service.NoAIVision) and real

@@ -17,7 +17,6 @@ def test_required_libraries():
         "PIL",
         "fastapi",
         "uvicorn",
-        "openai",
                 "psycopg",
         "pgvector",
         "sqlalchemy",
@@ -42,7 +41,7 @@ def test_environment_example():
     config = dotenv_values(root / "api" / ".env.example")
 
     required = [
-        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
         "OCR_SERVICE_URL",
         "DATABASE_URL",
         "FRAME_STORAGE_PATH",

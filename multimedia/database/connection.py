@@ -182,6 +182,25 @@ class Database:
         except Exception:
             raise DatabaseConnectionError("MySQL connection/readiness check failed; verify server, credentials and schema initialization.") from None
 
+    # Search vectors moved from OpenAI to Gemini: an older frames table still only allows the old model name.
+    # Clears the old (incomparable) vectors, never the frames, and swaps the rule. Used by initialize_schema.
+    @staticmethod
+    def _upgrade_embedding_model(connection):
+        from .models import EMBEDDING_MODEL
+        if not inspect(connection).has_table("frames"):
+            return
+        rules = {rule["name"]: rule.get("sqltext") or "" for rule in inspect(connection).get_check_constraints("frames")}
+        rule = rules.get("frames_embedding_model_valid")
+        if rule is None or EMBEDDING_MODEL in rule:
+            return
+        connection.exec_driver_sql("UPDATE frames SET embedding = NULL, embedding_model = NULL "
+                                   "WHERE embedding_model IS NOT NULL AND embedding_model <> %s", (EMBEDDING_MODEL,))
+        connection.exec_driver_sql("ALTER TABLE frames DROP CHECK frames_embedding_model_valid")
+        connection.exec_driver_sql(
+            "ALTER TABLE frames ADD CONSTRAINT frames_embedding_model_valid CHECK ("
+            "(embedding IS NULL AND embedding_model IS NULL) OR (embedding IS NOT NULL AND embedding_model IS NOT NULL "
+            f"AND embedding_model = '{EMBEDDING_MODEL}'))")
+
     # Creates missing tables (python -m database.connection --init).
     def initialize_schema(self):
         from .models import Base
@@ -193,6 +212,7 @@ class Database:
             # adding objects; never rewrite incompatible tables or delete rows.
             with self.engine.begin() as connection:
                 self._server_version(connection)
+                self._upgrade_embedding_model(connection)
                 for table in Base.metadata.sorted_tables:
                     if inspect(connection).has_table(table.name):
                         self._validate_schema(connection, table)

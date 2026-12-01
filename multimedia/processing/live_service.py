@@ -69,7 +69,7 @@ class NoAIVision:
         return VisionResult(objects=[], caption="", model="none", uncertain=True)
 
 
-# No search vectors (no OpenAI key).
+# No search vectors (no Gemini key).
 class NoAIEmbedding:
     available = False  # the pipeline then saves frames without a search vector instead of failing them
 
@@ -79,16 +79,11 @@ class NoAIEmbedding:
 
     # Search by meaning is off without the key.
     def embed_query(self, query):
-        raise RuntimeError("No embedding service without an OpenAI key.")
+        raise RuntimeError("No embedding service without a Gemini key.")
 
 
-# True with an OpenAI key and AI analysis on.
-def ai_available() -> bool:
-    return switch("MULTIMEDIA_AI_ANALYSIS") and bool(setting("OPENAI_API_KEY", ""))
-
-
-# True with a Gemini key and AI analysis on.
-def gemini_captions_available() -> bool:
+# True with a Gemini key and AI analysis on (captions, objects and search vectors).
+def gemini_available() -> bool:
     return switch("MULTIMEDIA_AI_ANALYSIS") and bool(setting("GEMINI_API_KEY", ""))
 
 
@@ -102,22 +97,19 @@ def ocr_available() -> bool:
 
 # Picks the OCR, vision and embedding services. Used by build_live.
 def analysis_services():
-    """(ocr, vision, embedding, real). Local OCR needs no key; cloud services use configured keys:
-    reading text (OCR) uses the local Docker service; captions/objects and search vectors need the OpenAI key.
-    Without the OpenAI key, captions/objects come from Gemini when GEMINI_API_KEY is set (no search vectors:
-    the frames table only accepts OpenAI's text-embedding-3-small). real is True when any of them is real."""
+    """(ocr, vision, embedding, real). Local OCR needs no key; captions/objects and search vectors use the
+    Gemini key (GEMINI_API_KEY, the same one the AI backend uses). real is True when any of them is real."""
     ocr = vision = embedding = None
     if ocr_available():
         from processing.ocr_service import OCRService
         ocr = OCRService()
-    if ai_available():
+    if gemini_available():
         from processing.embedding_service import EmbeddingService
-        from processing.object_detector import VisionService
-        vision, embedding = VisionService(), EmbeddingService()
-    elif gemini_captions_available():
         from processing.gemini_vision import GeminiVisionService
         vision = GeminiVisionService(setting("GEMINI_API_KEY", ""), setting("GEMINI_MODEL", "") or None,
                                      float(setting("GEMINI_CAPTION_MIN_SECONDS", "60")))
+        embedding = EmbeddingService()
+        embedding.best_effort = True  # live memory keeps frames even when a search vector fails
     real = ocr is not None or vision is not None
     return ocr or NoAIOCR(), vision or NoAIVision(), embedding or NoAIEmbedding(), real
 

@@ -279,7 +279,7 @@ def test_actual_live_mysql_jpeg_search_http_and_session_isolation(stream, stored
     assert len(rows) == len(ids)
     for row in rows:
         assert row.video_timestamp_ms is None and row.source_frame_index > 0
-        assert len(row.embedding) == 1536 and row.embedding_model == "text-embedding-3-small"
+        assert len(row.embedding) == 1536 and row.embedding_model == "gemini-embedding-001"
         assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(86400, abs=.01)
         assert cv2.imdecode(np.frombuffer(stored["repository"].load_frame_image(row.frame_id), dtype=np.uint8), cv2.IMREAD_COLOR).shape == (240, 320, 3)
     assert stored["repository"].list_frames(stored["other_sid"]) == []

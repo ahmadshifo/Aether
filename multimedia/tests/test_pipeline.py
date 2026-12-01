@@ -29,7 +29,7 @@ NOW = datetime(2026, 11, 7, tzinfo=UTC)
 @pytest.fixture(autouse=True)
 def no_network():
     with patch("pymysql.connect", side_effect=AssertionError("No MySQL")), \
-         patch("openai.OpenAI", side_effect=AssertionError("No provider")), \
+         patch("urllib.request.urlopen", side_effect=AssertionError("No provider")), \
          patch("processing.ocr_service.httpx.Client", side_effect=AssertionError("No provider")):
         yield
 
@@ -131,7 +131,7 @@ def test_metadata_unicode_and_exact_image_mapping(parts, frame):
     assert kwargs["ocr_text"] == "MOCK ROOM 205\nغرفة ٢٠٥"
     assert kwargs["objects"] == ["synthetic sign"]
     assert kwargs["caption"] == MockVision().analyze_image(None).caption
-    assert kwargs["embedding_model"] == "text-embedding-3-small" and len(kwargs["embedding"]) == 1536
+    assert kwargs["embedding_model"] == "gemini-embedding-001" and len(kwargs["embedding"]) == 1536
     assert kwargs["source_frame_index"] == 12 and kwargs["video_timestamp_ms"] == 1200.5
     assert "expires_at" not in kwargs and "created_at" not in kwargs
     assert result.vision_uncertain is True
@@ -256,7 +256,7 @@ def test_cli_invalid_config_stops_before_services(video):
 
 
 def test_import_has_no_io_requests():
-    code = "from unittest.mock import patch\nwith patch('pymysql.connect', side_effect=AssertionError('DB')), patch('openai.OpenAI', side_effect=AssertionError('AI')):\n import processing.pipeline, database.retention\n"
+    code = "from unittest.mock import patch\nwith patch('pymysql.connect', side_effect=AssertionError('DB')), patch('urllib.request.urlopen', side_effect=AssertionError('AI')):\n import processing.pipeline, database.retention\n"
     result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

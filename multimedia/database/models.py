@@ -9,7 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
 EMBEDDING_DIMENSIONS = 1536
-EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_MODEL = "gemini-embedding-001"  # search vectors come from Gemini (same GEMINI_API_KEY)
 
 
 # ---------- column types ----------
@@ -134,7 +134,7 @@ class Frame(Base):
                         name="frames_objects_valid"),
         CheckConstraint("(embedding IS NULL AND embedding_model IS NULL) OR "
                         "(embedding IS NOT NULL AND embedding_model IS NOT NULL AND "
-                        "embedding_model = 'text-embedding-3-small')", name="frames_embedding_model_valid"),
+                        f"embedding_model = '{EMBEDDING_MODEL}')", name="frames_embedding_model_valid"),
         CheckConstraint("embedding IS NULL OR JSON_SCHEMA_VALID('{\"type\":\"array\",\"minItems\": 1536,"
                         "\"maxItems\": 1536,\"items\":{\"type\":\"number\"}}', embedding)", name="frames_embedding_valid"),
         TABLE_OPTIONS.copy(),

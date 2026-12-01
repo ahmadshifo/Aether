@@ -1,22 +1,29 @@
-"""Explicit text embeddings for frame metadata and natural-language queries."""
+"""Explicit text embeddings for frame metadata and natural-language queries (Gemini gemini-embedding-001).
+
+Search by meaning: a saved frame's caption, objects and read text become a 1536-number vector; a search
+question becomes one too; the closest vectors are the best matches. Uses the same GEMINI_API_KEY as captions
+and the AI backend, so no other key is needed.
+"""
 
 import argparse
+import json
 import math
 import os
+import socket
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from numbers import Integral, Real
 from pathlib import Path
 
 import numpy as np
-import openai
 from dotenv import dotenv_values
-from openai import OpenAI
-from openai.types import CreateEmbeddingResponse
 
 from .object_detector import normalize_objects
 
-DEFAULT_MODEL = "text-embedding-3-small"
+DEFAULT_MODEL = "gemini-embedding-001"
+API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent"
 EXPECTED_DIMENSIONS = 1536
 # A conservative local byte bound, NOT a token count. No tokenizer download
 # is needed; some inputs within the provider's token budget may be rejected.
@@ -156,16 +163,12 @@ def cosine_similarity(vector1, vector2) -> float:
     return float(np.clip(np.dot(first, second), -1.0, 1.0))
 
 
-# Reads OpenAI's reply.
-def parse_embedding_response(response: CreateEmbeddingResponse, model: str, source_text: str) -> EmbeddingResult:
+# Reads Gemini's reply: {"embedding": {"values": [...]}}.
+def parse_embedding_response(response: dict, model: str, source_text: str) -> EmbeddingResult:
     try:
-        if not isinstance(response, CreateEmbeddingResponse):
-            raise ValueError("Expected SDK embedding response")
-        if response.model != model:
-            raise ValueError("Response model mismatch")
-        if len(response.data) != 1 or type(response.data[0].index) is not int or response.data[0].index != 0:
-            raise ValueError("Expected one embedding for input zero")
-        vector = _numeric_vector(response.data[0].embedding)
+        if not isinstance(response, dict):
+            raise ValueError("Expected a JSON object")
+        vector = _numeric_vector(response["embedding"]["values"])
         if vector.size != EXPECTED_DIMENSIONS:
             raise ValueError("Wrong embedding dimensions")
     except Exception:
@@ -177,36 +180,32 @@ def parse_embedding_response(response: CreateEmbeddingResponse, model: str, sour
 
 # ---------- service ----------
 
-# OpenAI text-embedding-3-small for search by meaning. Used by the pipeline and search.
+# Gemini gemini-embedding-001 for search by meaning. Used by the pipeline and search.
 class EmbeddingService:
     """One request per explicit embedding operation; no OCR, vision, or storage.
 
-    Both frame and query embeddings use this instance's model and the fixed
-    1536 dimensions. Import/construction does not contact OpenAI. None from
-    embed_frame means skipped empty metadata, never a fabricated zero vector.
+    Frames are embedded as documents and questions as queries (Gemini's task types make matching better),
+    both at the fixed 1536 dimensions the frames table stores. Construction does not contact Google.
+    None from embed_frame means skipped empty metadata, never a fabricated zero vector.
+    post(body) -> reply dict is injectable for tests.
     """
 
     # Keeps the key, model and limits.
-    def __init__(self, client=None, model: str | None = None,
+    def __init__(self, post=None, model: str | None = None,
                  dimensions: int | None = None, timeout_seconds: float = 30.0):
         try:
             settings = dotenv_values(ENV_FILE, interpolate=False)
         except Exception:
             raise EmbeddingConfigurationError("Could not read embedding configuration from api/.env.") from None
-        configured = os.environ.get("OPENAI_EMBEDDING_MODEL", settings.get("OPENAI_EMBEDDING_MODEL", DEFAULT_MODEL))
+        configured = os.environ.get("GEMINI_EMBEDDING_MODEL", settings.get("GEMINI_EMBEDDING_MODEL")) or DEFAULT_MODEL
         self.model = model if model is not None else configured
         if not isinstance(self.model, str) or not self.model.strip():
-            raise EmbeddingConfigurationError("OPENAI_EMBEDDING_MODEL must be a nonempty model identifier.")
+            raise EmbeddingConfigurationError("GEMINI_EMBEDDING_MODEL must be a nonempty model identifier.")
         self.model = self.model.strip()
         if dimensions is None:
-            dimensions = os.environ.get("OPENAI_EMBEDDING_DIMENSIONS", settings.get("OPENAI_EMBEDDING_DIMENSIONS", "1536"))
-        if isinstance(dimensions, str):
-            dimensions = dimensions.strip()
-            if dimensions != "1536":
-                raise EmbeddingConfigurationError("OPENAI_EMBEDDING_DIMENSIONS must be 1536 for this project.")
-            dimensions = int(dimensions)
+            dimensions = EXPECTED_DIMENSIONS
         if isinstance(dimensions, bool) or not isinstance(dimensions, Integral) or dimensions != EXPECTED_DIMENSIONS:
-            raise EmbeddingConfigurationError("OPENAI_EMBEDDING_DIMENSIONS must be 1536 for this project.")
+            raise EmbeddingConfigurationError("Embedding dimensions must be 1536 for this project.")
         self.dimensions = EXPECTED_DIMENSIONS
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, Real):
             raise EmbeddingConfigurationError("timeout_seconds must be a number between 0.001 and 300.")
@@ -216,8 +215,8 @@ class EmbeddingService:
             raise EmbeddingConfigurationError("timeout_seconds must be finite.") from None
         if not math.isfinite(self.timeout_seconds) or not 0.001 <= self.timeout_seconds <= 300:
             raise EmbeddingConfigurationError("timeout_seconds must be between 0.001 and 300.")
-        self._api_key = os.environ.get("OPENAI_API_KEY", settings.get("OPENAI_API_KEY"))
-        self._client = client
+        self._api_key = os.environ.get("GEMINI_API_KEY", settings.get("GEMINI_API_KEY"))
+        self._post = post
 
     # A saved frame's text -> vector.
     def embed_frame(self, ocr_text: str | None = None, objects: list[str] | None = None,
@@ -225,49 +224,53 @@ class EmbeddingService:
         description = build_frame_description(ocr_text, objects, caption)
         if not description:
             return None
-        return self._embed_text(description)
+        return self._embed_text(description, "RETRIEVAL_DOCUMENT")
 
     # A search query -> vector.
     def embed_query(self, query: str) -> EmbeddingResult:
-        return self._embed_text(query)
+        return self._embed_text(query, "RETRIEVAL_QUERY")
 
     # Shared by both.
-    def _embed_text(self, text: str) -> EmbeddingResult:
+    def _embed_text(self, text: str, task: str) -> EmbeddingResult:
         text = validate_text(text)
-        if self._client is None and (not self._api_key or not self._api_key.strip()):
-            raise EmbeddingConfigurationError("OPENAI_API_KEY is missing; configure the environment or api/.env.")
+        if self._post is None and (not self._api_key or not self._api_key.strip()):
+            raise EmbeddingConfigurationError("GEMINI_API_KEY is missing; configure the environment or api/.env.")
+        body = {"model": f"models/{self.model}", "content": {"parts": [{"text": text}]},
+                "taskType": task, "outputDimensionality": self.dimensions}
         try:
-            if self._client is not None:
-                response = self._request(self._client, text)
-            else:
-                with OpenAI(api_key=self._api_key.strip(), timeout=self.timeout_seconds, max_retries=0) as client:
-                    response = self._request(client, text)
-        except openai.APITimeoutError:
-            raise EmbeddingTimeoutError("OpenAI embedding request timed out; no retry was attempted.") from None
-        except openai.APIConnectionError:
-            raise EmbeddingNetworkError("Cannot connect to OpenAI embeddings; check the network connection.") from None
-        except (openai.AuthenticationError, openai.PermissionDeniedError):
-            raise EmbeddingAuthenticationError("OpenAI authentication/access failed; check the key and permissions.") from None
-        except openai.RateLimitError as error:
-            if error.code in ("insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded",
-                              "project_spend_limit_exceeded", "organization_usage_limit_exceeded"):
-                raise EmbeddingRateLimitError("OpenAI API credits or usage/spend quota are exhausted; check billing and limits.") from None
-            raise EmbeddingRateLimitError("OpenAI embedding rate limit or quota reached; no retry was attempted.") from None
-        except openai.APIResponseValidationError:
-            raise EmbeddingResponseError("OpenAI returned an invalid embedding response.") from None
-        except openai.APIStatusError as error:
-            raise EmbeddingServiceError(f"OpenAI embedding request failed (HTTP {error.status_code}); check input, model, or service availability.") from None
+            response = (self._post or self._http_post)(body)
+        except urllib.error.HTTPError as error:
+            raise _http_error(error) from None
+        except (TimeoutError, socket.timeout):
+            raise EmbeddingTimeoutError("Gemini embedding request timed out; no retry was attempted.") from None
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, (TimeoutError, socket.timeout)):
+                raise EmbeddingTimeoutError("Gemini embedding request timed out; no retry was attempted.") from None
+            raise EmbeddingNetworkError("Cannot connect to Gemini embeddings; check the network connection.") from None
+        except EmbeddingServiceError:
+            raise
         except Exception:
-            raise EmbeddingServiceError("OpenAI embedding request failed; provider details were suppressed.") from None
+            raise EmbeddingServiceError("Gemini embedding request failed; provider details were suppressed.") from None
         return parse_embedding_response(response, self.model, text)
 
     # One HTTP call.
-    def _request(self, client, text: str) -> CreateEmbeddingResponse:
-        return client.with_options(max_retries=0).embeddings.create(
-            model=self.model, input=text, dimensions=self.dimensions,
-            encoding_format="float", timeout=self.timeout_seconds,
-        )
+    def _http_post(self, body: dict) -> dict:
+        request = urllib.request.Request(API.format(model=self.model), data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json",
+                                                  "x-goog-api-key": self._api_key.strip()})
+        with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            return json.load(response)
 
+
+# Gemini HTTP error -> our error type. Used by _embed_text.
+def _http_error(error: urllib.error.HTTPError) -> EmbeddingServiceError:
+    if error.code in (401, 403):
+        return EmbeddingAuthenticationError("Gemini authentication/access failed; check GEMINI_API_KEY.")
+    if error.code == 429:
+        return EmbeddingRateLimitError("Gemini embedding quota or rate limit reached; no retry was attempted.")
+    if error.code == 400:
+        return EmbeddingServiceError("Gemini refused the embedding request (HTTP 400); check the key and model.")
+    return EmbeddingServiceError(f"Gemini embedding request failed (HTTP {error.code}); check service availability.")
 
 # Command line: embed a text.
 def main(argv=None) -> int:

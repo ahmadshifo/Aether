@@ -314,19 +314,17 @@ def test_invalid_query_embedding_is_rejected(model, dimensions, vector):
 
 
 def test_existing_task9_sdk_service_is_reused():
-    from openai.types import CreateEmbeddingResponse, Embedding
-    from openai.types.create_embedding_response import Usage
     from processing.embedding_service import EmbeddingService
-    client = Mock()
-    client.with_options.return_value = client
-    client.embeddings.create.return_value = CreateEmbeddingResponse(
-        data=[Embedding(index=0, object="embedding", embedding=synthetic_vector())], model=DEFAULT_MODEL,
-        object="list", usage=Usage(prompt_tokens=1, total_tokens=1))
-    embedding = EmbeddingService(client=client, model=DEFAULT_MODEL, dimensions=1536)
+    bodies = []
+
+    def post(body):
+        bodies.append(body)
+        return {"embedding": {"values": list(synthetic_vector())}}
+
+    embedding = EmbeddingService(post=post, model=DEFAULT_MODEL, dimensions=1536)
     assert ids(service([candidate(), candidate(2)], embedding=embedding).search(SESSION, "door")) == [2, 1]
-    client.embeddings.create.assert_called_once()
-    assert client.embeddings.create.call_args.kwargs["input"] == "door"
-    assert client.embeddings.create.call_args.kwargs["dimensions"] == 1536
+    assert len(bodies) == 1 and bodies[0]["content"]["parts"][0]["text"] == "door"
+    assert bodies[0]["outputDimensionality"] == 1536 and bodies[0]["taskType"] == "RETRIEVAL_QUERY"
 
 
 def test_incremental_full_history_keeps_only_bounded_matches_alive():
@@ -444,10 +442,10 @@ def test_cli_invalid_mode_is_parser_error():
     assert caught.value.code == 2
 
 
-def test_imports_and_offline_cli_do_not_connect_or_create_openai_client():
+def test_imports_and_offline_cli_do_not_connect_or_call_gemini():
     code = ("from unittest.mock import patch\n"
             "with patch('pymysql.connect', side_effect=AssertionError('Unexpected MySQL')), "
-            "patch('openai.OpenAI', side_effect=AssertionError('Unexpected OpenAI')):\n"
+            "patch('urllib.request.urlopen', side_effect=AssertionError('Unexpected Gemini')):\n"
             "    import api.search_service\n"
             "    from api.app.search_service import SearchService\n"
             f"    assert api.search_service.main(['--offline-demo','--query','classroom door','--session-id','{SESSION}']) == 0\n")

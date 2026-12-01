@@ -23,6 +23,8 @@ from app.voice import router as voice_router
 from app.live_voice import router as live_voice_router, init_calls, maintain_calls, calls, end
 from app.media import router as media_router
 from app.obstacle import router as obstacle_router
+from app.narration import router as narration_router
+from app.daily_story import router as daily_story_router
 
 
 # Startup: checks the database, creates tables and starts the call cleanup loop.
@@ -101,6 +103,8 @@ app.include_router(voice_router)
 app.include_router(live_voice_router)
 app.include_router(media_router)
 app.include_router(obstacle_router)
+app.include_router(narration_router)
+app.include_router(daily_story_router)
 
 
 # ---------- error replies ----------

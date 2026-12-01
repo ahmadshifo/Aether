@@ -64,7 +64,7 @@ def validate_embedding(embedding, model):
             raise ValueError("embedding_model must be None when embedding is None.")
         return None
     if model != EMBEDDING_MODEL:
-        raise ValueError("embedding_model must be text-embedding-3-small when an embedding is supplied.")
+        raise ValueError(f"embedding_model must be {EMBEDDING_MODEL} when an embedding is supplied.")
     if not isinstance(embedding, (list, tuple, np.ndarray)):
         raise TypeError("embedding must be a numerical vector.")
     array = np.asarray(embedding)

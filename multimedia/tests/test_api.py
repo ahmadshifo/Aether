@@ -465,9 +465,9 @@ def test_http_config_uses_env_over_file_and_reads_existing_private_auth_secret(t
 
 def test_application_import_and_legacy_alias_need_no_database_or_api_credentials():
     code = ("import os\nfrom unittest.mock import patch\n"
-            "os.environ['DATABASE_URL']=''\nos.environ['OPENAI_API_KEY']=''\n"
+            "os.environ['DATABASE_URL']=''\nos.environ['GEMINI_API_KEY']=''\n"
             "with patch('database.connection.Database', side_effect=AssertionError('No database construction')), "
-            "patch('openai.OpenAI', side_effect=AssertionError('No AI client')):\n"
+            "patch('urllib.request.urlopen', side_effect=AssertionError('No AI client')):\n"
             "    from api.main import app\n    from api.app.main import app as legacy\n"
             "    assert app is legacy and app.state.database is None\n    print(app.title)\n")
     child = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30,
