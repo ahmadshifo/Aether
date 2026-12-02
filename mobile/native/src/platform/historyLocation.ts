@@ -11,11 +11,16 @@ const load = (): LocationModule | undefined => {
   try { return require('expo-location') as LocationModule; } catch { return; }
 };
 
+const AREA_REUSE_MS = 2 * 60 * 1000;
+
 // Gets the area name to save with a question (Save area in History setting). Used by Account.tsx.
 export class HistoryLocationSource {
   private status: LocationStatus = 'idle';
   private listeners = new Set<() => void>();
   private generation = 0;
+  // The last area found, reused for AREA_REUSE_MS so a question never waits for GPS when the area is already
+  // known (an area label is a street or district, which does not change in two minutes of walking).
+  private last?: { value: HistoryLocation; at: number };
 
   // Cancels a running lookup.
   cancel = () => { this.generation++; };
@@ -46,9 +51,20 @@ export class HistoryLocationSource {
     } catch { if (!signal?.aborted) this.set('unresolved'); }
   }
 
-  // One area label for a question, or undefined.
+  // One area label for a question, or undefined. A recently found area is returned at once while a fresh
+  // lookup refreshes it in the background.
   capture(signal: AbortSignal, timeoutMs = 6000): Promise<HistoryLocation | undefined> {
     if (!this.allowed() || !this.enabled() || signal.aborted) return Promise.resolve(undefined);
+    const known = this.last && Date.now() - this.last.at <= AREA_REUSE_MS ? this.last.value : undefined;
+    const lookup = this.lookup(signal, known ? 6000 : timeoutMs).then(value => {
+      if (value) this.last = { value, at: Date.now() };
+      return value;
+    });
+    return known ? Promise.resolve(known) : lookup;
+  }
+
+  // A fresh GPS fix and area name. Used by capture.
+  private lookup(signal: AbortSignal, timeoutMs: number): Promise<HistoryLocation | undefined> {
     const generation = this.generation;
     const location = load();
     if (!location) { this.set('unavailable'); return Promise.resolve(undefined); }

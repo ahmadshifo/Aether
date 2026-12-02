@@ -119,7 +119,7 @@ test('speed changes are said, the limit is said, and buzzes mark listening and a
   buzzes.length = 0;
   h.events.at(-1).result('What is in front of me', true);
   await settle(); await wait(50); await settle();
-  assert.deepEqual(buzzes, [2]);  // the answer is ready
+  assert.deepEqual(buzzes, ['heard', 2]);  // a tiny tick at once (question understood), then: the answer is ready
   h.controller.stop();
 });
 

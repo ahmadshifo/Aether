@@ -3,8 +3,8 @@
 Questions about the past ("what did I ask earlier?", "where did I see my keys?") are answered from the
 user's own last 24 hours instead (app/history_answer.py: past questions and answers plus saved frame captions).
 
-For everything else the assistant waits for a camera frame captured after the question,
-sends it to the vision AI (app/vision_provider.py, Google Gemini) and
+For everything else the assistant takes the newest camera frame of the current view (at most 2 s before
+the question, waiting only when none has arrived yet), sends it to the vision AI (app/vision_provider.py, Google Gemini) and
 returns one short answer. Without frames, or when the AI is not set up or fails, it says so honestly and
 marks the answer uncertain; it never answers from nothing. The frames are kept as evidence either way, so
 the question, answer and images appear in the history.
@@ -15,7 +15,7 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app import depth as metric_depth
 from app import history_answer, vision_provider, local_ocr
@@ -38,11 +38,13 @@ HISTORY_WORDS = re.compile(
 RECENT_WORDS = re.compile(r"\b(just|passed|last|recently|a moment|behind me|went by)\b|"
                           r"(للتو|مررت|قبل قليل|خلفي|الأخير)", re.IGNORECASE)
 LIMITS = {"latest": 2, "recent": 3, "history": 3}
-# "What's in front of me" waits this long after the question, so the camera can settle on what the user
-# means. The check loop below then waits for a frame taken after the question, so a longer fixed wait only
-# added delay (it was 3 s).
-AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "1"))
-LATEST_POOL = 10  # candidates checked for a new frame after this question
+# "What's in front of me" no longer waits after the question (it was 1 s, before that 3 s): the memory keeps a
+# new picture every second, so the newest one is already there. A picture counts as "now" when it was taken at
+# most FRESH_BEFORE_SECONDS before the question arrived (the user was pointing at it while speaking); an older
+# one, e.g. the previous question's view, never does. ASK_AFTER_SECONDS can still add a fixed wait.
+AFTER_SECONDS = float(os.getenv("ASK_AFTER_SECONDS", "0"))
+FRESH_BEFORE_SECONDS = float(os.getenv("ASK_FRESH_BEFORE_SECONDS", "2"))
+LATEST_POOL = 10  # candidates checked for a current frame for this question
 # Right after Start the first frames need several seconds to arrive (stream online, then picked up and read).
 # If none are there yet, keep checking this much longer before saying the camera shows nothing.
 STARTUP_SECONDS = float(os.getenv("ASK_STARTUP_WAIT_SECONDS", "8"))
@@ -108,11 +110,13 @@ def _captured(frame: dict) -> datetime | None:
         return None
 
 
-# Keeps only the newest frame taken after the question. Used by find_evidence.
+# Keeps only the newest frame of the current view. Used by find_evidence.
 def fresh_camera_frames(frames: list[dict], asked_at: datetime, limit: int) -> list[dict]:
-    """Current-view evidence must have arrived after this question, never an earlier scene."""
+    """Current-view evidence: taken at most FRESH_BEFORE_SECONDS before the question (or after it), never an
+    earlier scene such as the previous question's view."""
+    since = asked_at - timedelta(seconds=FRESH_BEFORE_SECONDS)
     dated = sorted(((when, frame) for frame in frames if (when := _captured(frame)) is not None
-                    and when.tzinfo is not None and when >= asked_at),
+                    and when.tzinfo is not None and when >= since),
                    key=lambda pair: pair[0], reverse=True)
     # One newest picture avoids mixing objects from different places while the
     # user is moving. Recent/history questions retain their multiple pictures.

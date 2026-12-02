@@ -28,6 +28,9 @@ interface MemoryAudio {
 // The audio module, or null in Expo Go.
 export const memoryAudio = requireOptionalNativeModule<MemoryAudio>('AetherAudio');
 
+// Rare words the phone's recognizer should expect ("narration" was heard as "variation").
+const HINT_WORDS = ['Aether', 'narration', 'start narration', 'stop narration'];
+
 // The "local voice unavailable" notice in each language.
 export const localVoiceCopy = {
   en: 'Local voice is unavailable. Using your phone’s voice; you may need to repeat your question.',
@@ -119,11 +122,11 @@ export class LocalVoice {
         const wav = await next;
         if (signal.aborted) return 'cancelled';
         const playbackId = `${Date.now()}-${Math.random()}`;
-        if (__DEV__) console.info('Aether voice: WAV ready', { bytes: wav.length, rate });
+        if (__DEV__) console.info('Aether voice: WAV ready', { bytes: wav.length, rate, t: Date.now() });
         subscription?.remove();
         subscription = audio.addListener('playbackStarted', event => { if (event.playback_id === playbackId && !signal.aborted && !started) {
           started = true;
-          if (__DEV__) console.info('Aether voice: native playback started');
+          if (__DEV__) console.info(`Aether voice: native playback started (t=${Date.now()})`);
           onStart();
         } });
         result = await playWav(audio, wav, rate, playbackId, signal);
@@ -147,14 +150,13 @@ export class LocalVoice {
     const device = () => recognize(language, { ...events, error: code => {
       if (code === 'network' || code === 'server') this.deviceOfflineUntil = Date.now() + 60000;
       events.error(code);
-    } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true });
-    // Questions on every phone (iPhone and Android) are heard by the laptop's Whisper speech model
-    // in the app's language (EN, AR or FR; see the stt request below). Asked for Android too on
-    // 2026-12-01, so both phones behave the same. If the laptop voice is unreachable, the phone's own
-    // recognizer takes over below. Speaking always uses the local voice model (speak above).
-    // Talking over an answer keeps the local capture: system dictation can replace the iOS audio
-    // session and stop the answer. If local barge-in is unavailable, leave playback alone; the
-    // Stop button works.
+    } }, signal, { onDevice: Date.now() < this.deviceOfflineUntil, autoLanguage: true, phrases: HINT_WORDS });
+    // Questions are recorded here and sent to the laptop (stt below), which asks Azure speech-to-text first
+    // (Lebanese Arabic ar-LB, English, French; about 0.5-1 s) and its Whisper model if Azure fails (chosen
+    // 2026-12-02 for better Lebanese Arabic). If the laptop voice is unreachable, the phone's own recognizer
+    // takes over below. Talking over an answer keeps the local capture: system dictation can replace the iOS
+    // audio session and stop the answer. If local barge-in is unavailable, leave playback alone; the Stop
+    // button works. Speaking uses the laptop voice service too (Azure voice first, above).
     if (!this.audio || Date.now() < this.unavailableUntil) {
       if (options.duringPlayback || signal.aborted) return async () => {};
       return device();
@@ -209,6 +211,8 @@ export class LocalVoice {
       }
       if (!wav) return;
       processing = true;
+      // Stopwatch (development builds only): when the user stopped talking and when the words came back.
+      if (__DEV__) console.info(`Aether timing: you stopped talking (t=${Date.now()})`);
       void (async () => {
         await release();
         if (stopped) return;
@@ -217,6 +221,7 @@ export class LocalVoice {
         const response = await this.request(`stt?lang=${language}`, { method: 'POST', signal: pending.signal,
           headers: { 'Content-Type': 'audio/wav' }, body: wav!.buffer as ArrayBuffer }, 60000);
         const result = await response.json();
+        if (__DEV__) console.info(`Aether timing: words back from speech-to-text (t=${Date.now()})`);
         if (stopped || signal.aborted) return;
         if (!['en', 'ar', 'fr'].includes(result.lang) || typeof result.text !== 'string') throw Error('invalid_transcript');
         this.restored();

@@ -122,9 +122,10 @@ class TransportRecoveryTests(unittest.TestCase):
     @patch.object(vision_provider, "configured", lambda: True)
     def test_transient_timeout_retries_inside_remaining_budget(self):
         with patch.object(vision_provider, "_post", side_effect=[TimeoutError(), reply("Blue.")]) as post, \
-             patch.object(vision_provider.time, "monotonic", side_effect=[0, 0, 21, 21]):
+             patch.object(vision_provider.time, "monotonic", side_effect=[0, 0, 10, 10]):
             self.assertEqual(vision_provider.ask("color", "en", [(b"synthetic", 0)]), ("Blue.", False))
-        self.assertEqual([call.args[-1] for call in post.call_args_list], [20, 9])
+        # 6 s per request (a stuck one is dropped), the retry only gets what is left of the 15 s budget
+        self.assertEqual([call.args[-1] for call in post.call_args_list], [6, 5])
 
     @patch.dict("os.environ", {"GEMINI_API_KEY": "synthetic-test-key"})
     @patch.object(vision_provider, "configured", lambda: True)

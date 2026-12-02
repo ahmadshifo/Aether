@@ -466,3 +466,35 @@ Record the date, owner, affected services, reason, and approved new contract ver
   while the worker is busy is tried again a second later.
 - **Mobile (needs Hassan's approval):** a question waits for the depth picture only while the depth camera is
   measuring (it waited its 2 s limit on every question while ARCore was not tracking).
+
+## 2026-12-02 - Answers in about 2 s (branch feat/fast-answers, Member 2)
+
+Goal from Mhmd: answers far faster, a human voice kept on every device, nothing paid (no model change).
+- **Backend:** "what's in front of me" uses the newest frame taken at most 2 s before the question
+  (`ASK_FRESH_BEFORE_SECONDS`) instead of waiting 1 s for one taken after it (`ASK_AFTER_SECONDS` now 0).
+  The memory keeps a frame every second. Picture size is unchanged: phone frames are already 480x640 and a
+  smaller one measured no faster (about 1.0 s for Gemini either way).
+- **Mobile (needs Hassan's approval):** questions are heard by the phone's own recognizer, which writes the
+  words while the user talks (hint words "Aether", "narration"); the laptop's Whisper remains for talking over
+  an answer. This replaces the 2026-12-01 choice of Whisper for questions on Android. The question is sent
+  without waiting for the History photo (saved at the same time); a known area is reused for 2 minutes and a
+  new one is waited for at most 0.3 s; a 25 ms "heard" tick confirms the question at once. Development builds
+  print a per-step stopwatch ("Aether timing") in the Metro window.
+- Not done (paid): a streaming neural voice. The laptop voice stays; its first sentence is ready in about 1 s.
+- **Voice (2026-12-02, needs Hassan's approval):** answers are spoken by the Azure neural voice first
+  (`mobile/voice-service/app/azure_voice.py`: en-US Ava, ar-LB Layla, fr-FR Denise; Seraphina HD was tried and
+  dropped by Mhmd as slower and unclear on the free quota; free F0 Speech resource in
+  France Central, West Europe was refusing new customers). On any failure or after 3 s the local voice answers,
+  and Azure is skipped for a minute. Key and region come from the root `.env` through docker-compose
+  (`AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`); empty = local voice only.
+- **Distance (backend):** camera answers always say how far the main thing ahead is: the depth sensor's
+  measurement when there is one, otherwise Gemini's estimate, which the answer must call an estimate
+  ("roughly 2 meters away (estimated)", "(تقدير)", "(estimation)"). Replaces the earlier "never estimate" rule.
+- **Gemini wait (backend):** measured 10 answers on one frame: median 1.6 s but some requests hung 12-24 s. The
+  backup copy of a slow request now goes out after 1.5 s (was 3.5 s), a stuck request is dropped after 6 s
+  (was 20 s) and the total is capped at 15 s (was 30 s). Re-measured: median 1.0 s, slow ones 2.5 s, worst 7 s.
+- **Speech-to-text (2026-12-02, needs Hassan's approval):** questions are recorded on the phone again and sent to
+  the laptop, which asks Azure speech-to-text first (short-audio REST, ar-LB / en-US / fr-FR, measured 0.7-1.0 s),
+  then Whisper if Azure fails or the language is "auto" (Azure skipped for a minute after a failure), then the
+  phone's own recognizer if the laptop is unreachable. This replaces the same day's "phone recognizer first" step,
+  for better Lebanese Arabic. Free tier: 5 audio hours a month, one request at a time.

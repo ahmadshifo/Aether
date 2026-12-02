@@ -31,7 +31,7 @@ test('Android: when the laptop voice is offline the phone recognizer takes over 
   (nativeFetch as jest.Mock).mockRejectedValue(Error('offline'));
   const voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await voice.recognize('fr', events(), new AbortController().signal);
-  expect(nativeFetch).toHaveBeenCalled();  // the laptop voice is tried first
+  expect(nativeFetch).toHaveBeenCalled();  // the laptop (Azure, then Whisper) is tried first
   expect(recognize).toHaveBeenCalledTimes(1);
   expect(notice).toHaveBeenCalledWith('fr');
   const aborted = new AbortController(); aborted.abort();
@@ -124,7 +124,7 @@ test.each(languagePairs)('barge-in: interface %s recognizes spoken %s and ignore
   expect(audio.stopCapture).toHaveBeenCalledTimes(1);
 });
 
-test('iPhone: the question goes to the laptop model in the app language, and its reply is used as is', async () => {
+test('iPhone: the question goes to the laptop speech-to-text in the app language, and its reply is used as is', async () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const listeners = new Map<string, (value: unknown) => void>();
   let captureId = '';
@@ -155,6 +155,7 @@ test('iPhone: when the laptop voice is offline, the phone recognizer still hears
   const notice = jest.fn(), voice = new LocalVoice('http://localhost:8002', notice, jest.fn(), audio);
   await voice.recognize('en', events(), new AbortController().signal);
   expect(recognize).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(recognize).mock.calls[0][3]).toMatchObject({ phrases: expect.arrayContaining(['narration']) });
   expect(notice).toHaveBeenCalledWith('en');
   // For the next minute it goes straight to the phone recognizer without waiting on the laptop.
   (nativeFetch as jest.Mock).mockClear();

@@ -24,12 +24,15 @@ test('permission is requested once at session start, never during a question or 
   await src.prepare(); await expect(src.capture(signal())).resolves.toBeUndefined();
   expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1); expect(position).not.toHaveBeenCalled();
 });
-test('moving requests a fresh fix and leaves the previous tag unchanged', async () => {
+test('a known area answers at once while a fresh fix refreshes it for the next question', async () => {
   const src = source(), first = await src.capture(signal());
   geocode.mockResolvedValueOnce([{ city: 'Beirut', district: 'Baabda' }] as never);
-  const second = await src.capture(signal());
-  expect(first?.label).toBe('Beirut, Chiyah'); expect(second?.label).toBe('Beirut, Baabda');
-  expect(position).toHaveBeenCalledTimes(2); expect(Object.keys(second!)).toEqual(['label', 'captured_at']);
+  const second = await src.capture(signal());          // returned at once: the area found a moment ago
+  expect(first?.label).toBe('Beirut, Chiyah'); expect(second?.label).toBe('Beirut, Chiyah');
+  for (let i = 0; i < 20; i++) await Promise.resolve();  // the background refresh finishes
+  const third = await src.capture(signal());
+  expect(third?.label).toBe('Beirut, Baabda');
+  expect(position.mock.calls.length).toBeGreaterThanOrEqual(2); expect(Object.keys(third!)).toEqual(['label', 'captured_at']);
 });
 test('disabled, locked and old native builds avoid location access', async () => {
   for (const src of [new HistoryLocationSource(() => false, () => true), new HistoryLocationSource(() => true, () => false)]) {

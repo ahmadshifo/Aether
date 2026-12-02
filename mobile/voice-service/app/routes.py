@@ -7,6 +7,7 @@ from typing import get_args
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
+from app import azure_voice
 from app.schemas import Language, SynthesizeRequest, TtsRequest
 from app.speech_provider import VoiceError, provider
 
@@ -47,12 +48,20 @@ def parse_audio(body, content_type, lang):
     return body, lang
 
 # POST /tts: text -> WAV. Called through the AI backend's /api/v1/voice/tts by the phone.
+# The Azure neural voice (human-sounding) is tried first; on any problem the local voice model answers instead.
 @router.post("/api/v1/voice/tts")
 async def tts(body: TtsRequest):
     if provider.role != "tts":
         raise VoiceError("wrong_service", "Use the voice gateway on port 8001.", 404)
+    if azure_voice.available():
+        try:
+            audio = await azure_voice.synthesize(body.text, body.lang, body.speed)
+            return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store", "X-Voice": "azure"})
+        except Exception as error:  # slow, refused or offline: never lose the answer, use the local voice
+            azure_voice.failed()
+            print(f"Azure voice unavailable ({type(error).__name__}); using the local voice for a minute.", flush=True)
     audio = await asyncio.to_thread(provider.tts, body.text, body.lang, body.speed)
-    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store", "X-Voice": "local"})
 
 # POST /synthesize: older name for tts.
 @router.post("/api/v1/voice/synthesize", include_in_schema=False)
@@ -60,19 +69,27 @@ async def synthesize(body: SynthesizeRequest):
     return await tts(TtsRequest(text=body.text, lang=body.language))
 
 # POST /stt: WAV -> text and its language. Called through /api/v1/voice/stt by the phone.
+# Azure speech-to-text first (Lebanese Arabic ar-LB, English, French); on any problem the local Whisper model.
 @router.post("/api/v1/voice/stt")
 async def stt(request: Request):
     body = await bounded_body(request)
     content_type = request.headers.get("content-type", "")
     lang = request.query_params.get("lang", "en")
     if provider.role == "tts":
-        parse_audio(body, content_type, lang)
+        audio, checked = parse_audio(body, content_type, lang)
+        if checked != "auto" and azure_voice.stt_available():
+            try:
+                text = await azure_voice.recognize(audio, checked)
+                return JSONResponse({"text": text, "lang": checked}, headers={"Cache-Control": "no-store", "X-Stt": "azure"})
+            except Exception as error:  # slow, refused, offline or not a WAV: Whisper hears it instead
+                azure_voice.stt_failed()
+                print(f"Azure speech-to-text unavailable ({type(error).__name__}); using Whisper for a minute.", flush=True)
         try:
             async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
                 result = await client.post(os.getenv("STT_URL", "http://voice-stt:8001") + "/api/v1/voice/stt",
                     params={"lang": lang}, content=body, headers={"Content-Type": content_type})
             return Response(result.content, status_code=result.status_code,
-                            media_type="application/json", headers={"Cache-Control": "no-store"})
+                            media_type="application/json", headers={"Cache-Control": "no-store", "X-Stt": "whisper"})
         except httpx.HTTPError:
             raise VoiceError("stt_unavailable", "Local transcription is unavailable.") from None
     audio, lang = parse_audio(body, content_type, lang)
