@@ -110,7 +110,7 @@ for (const duringPlayback of [true]) test(`speech beginning at 17 seconds crosse
   assert.equal(h.time.pending, 0);
 });
 
-test('on Android a session listens for questions through the laptop Whisper model, like iPhone', async t => {
+test('on Android a session records questions for the laptop (Azure speech-to-text, Whisper as backup)', async t => {
   const h = harness(t, { os: 'android' });
   const controller = new SessionController({
     preview: false, recognitionAvailable: true, streamingAvailable: false,
@@ -125,7 +125,7 @@ test('on Android a session listens for questions through the laptop Whisper mode
   t.after(async () => { controller.stop(); await flush(); });
   await controller.start('en'); await flush();
   assert.equal(h.counts.device, 0, 'the phone recognizer is not used while the laptop voice works');
-  assert.ok(h.counts.starts >= 1, 'the local microphone captures the question for the laptop model');
+  assert.ok(h.counts.starts >= 1, 'the local microphone captures the question for the laptop');
   assert.deepEqual(h.notices, []);
   controller.stop(); await flush();
 });
@@ -201,7 +201,7 @@ for (const duringPlayback of [true]) test(`the five-second missing-PCM watchdog 
   assert.equal(h.time.pending, 0);
 });
 
-test('Android questions use the laptop speech model too (asked 2026-12-01), with no fallback notice', async t => {
+test('Android questions are recorded for the laptop speech-to-text, with no fallback notice', async t => {
   const h = harness(t, { os: 'android' });
   const stop = await h.voice.recognize('en', h.events, h.signal.signal);
   await flush();
@@ -211,11 +211,11 @@ test('Android questions use the laptop speech model too (asked 2026-12-01), with
   await stop();
 });
 
-test('iPhone questions use the laptop speech model, which detects the spoken language itself', async t => {
+test('iPhone questions are recorded for the laptop speech-to-text, not Apple dictation', async t => {
   const h = harness(t, { os: 'ios' });
   const stop = await h.voice.recognize('en', h.events, h.signal.signal);
   await flush();
-  assert.equal(h.counts.device, 0, "Apple's one-language recognizer is not used");
+  assert.equal(h.counts.device, 0, 'the phone recognizer is only the backup');
   assert.equal(h.counts.starts, 1, 'the local microphone capture started');
   assert.deepEqual(h.notices, []);
   await stop();

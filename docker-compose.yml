@@ -92,6 +92,10 @@ services:
       TTS_STEPS: ${TTS_STEPS:-5}
       # Text-to-speech is fastest on 4 cores (8 cores was slower).
       VOICE_THREADS: ${VOICE_THREADS:-4}
+      # Azure neural voice first (human-sounding, Lebanese Arabic); empty = local voice only. Values live in the
+      # root .env (git-ignored), never here.
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
     volumes: ["voice_models:/models"]
     tmpfs: ["/tmp:size=64m"]
     depends_on:

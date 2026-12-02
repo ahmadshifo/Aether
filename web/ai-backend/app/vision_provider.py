@@ -24,10 +24,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 log = logging.getLogger("ai.vision")
 
-# The phone waits 20 s for an answer and the assistant first waits about 3 s for the frames, so the AI gets at
-# most this long in total (retries included); after that the user hears "I couldn't get an answer".
-BUDGET_SECONDS = 30.0
-REQUEST_SECONDS = 20.0
+# The AI gets at most BUDGET_SECONDS in total (retries included); after that the user hears "I couldn't get an
+# answer". One request is given REQUEST_SECONDS: Gemini answers in about 1 s, but a request sometimes hangs for
+# 12-24 s (measured 2026-12-02), so a stuck one is dropped and asked again instead of waited for.
+BUDGET_SECONDS = 15.0
+REQUEST_SECONDS = 6.0
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 # What the user hears when the lens is covered (the assistant also says it without asking the AI).
 BLOCKED = {
@@ -49,13 +50,16 @@ Answer rules:
   its state when it matters: a door is open, closed or half open; a chair is upright, tipped over or in the
   way; a drawer or window is open or closed; a light or screen is on or off; a cup is full or empty;
   stairs go up or down. Say "a closed door straight ahead", not just "a door".
-- Distance: never estimate a distance from how things look. The only distance you may say is the one
-  given with a "Measured picture": the phone's depth sensor measured it from the phone to whatever is at
-  the exact centre of that picture. If one clear object or surface fills its exact centre, name it with its
-  state and that distance, using exactly the words given, like "There is a closed door straight ahead,
-  about 1.5 meters away." Give no distance for anything else, and none when the centre is empty space,
-  unclear, glass, a reflection or an opening (an open doorway or window is measured to what is behind it).
-  Without a measured picture, a distance question needs a depth reading: say so.
+- Distance: always say how far the main thing straight ahead is.
+  With a "Measured picture", use its measured distance: the phone's depth sensor measured it from the phone to
+  whatever is at the exact centre of that picture. If one clear object or surface fills its exact centre, name
+  it with its state and that distance, using exactly the words given, like "There is a closed door straight
+  ahead, about 1.5 meters away." Never use it when the centre is empty space, glass, a reflection or an opening
+  (an open doorway or window is measured to what is behind it).
+  Without a Measured picture there is no measurement, so any distance is your estimate from the picture: give
+  it only for that one main thing, in round numbers, and ALWAYS say it is estimated, in the answer's language:
+  English "roughly 2 meters away (estimated)", Arabic "على بعد مترين تقريباً (تقدير)", French "à environ
+  2 mètres (estimation)". If you cannot judge it at all, give no distance rather than guess.
 - Reading: read the important text word for word. If it is too small, blurry or cut off, say so and suggest
   moving the phone closer or holding it steady.
 - Money: name the currency and the value only if the note or coin is clearly visible.
@@ -157,9 +161,11 @@ def _post(model: str, key: str, body: dict, timeout: float) -> dict:
         return json.load(response)
 
 
-# Gemini usually answers in 2-5 s but sometimes hangs for 20 s+ when Google is busy (measured 2026-11-30).
-# If no answer after HEDGE_SECONDS, the same question is sent once more and whichever answer comes first wins.
-HEDGE_SECONDS = float(os.getenv("GEMINI_HEDGE_SECONDS", "3.5"))
+# Gemini usually answers in about 1 s (10 calls on 2026-12-02: median 1.6 s, 7 of 10 under 2 s) but some requests
+# hang for 12-24 s. If no answer after HEDGE_SECONDS, the same question is sent once more and whichever answer
+# comes first wins, so a stuck request costs about 1.5 s instead of 20 s. (Was 3.5 s; a backup only happens on a
+# slow request, so it uses a little more of the daily quota.)
+HEDGE_SECONDS = float(os.getenv("GEMINI_HEDGE_SECONDS", "1.5"))
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
 
 

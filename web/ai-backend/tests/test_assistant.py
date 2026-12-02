@@ -36,10 +36,16 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([f["frame_id"] for f in frames], ["after-3s"])
         self.assertEqual(memory.calls, [("latest", assistant.LATEST_POOL)])
 
-    def test_only_frames_from_before_cannot_answer_the_current_question(self):
-        memory = FakeMemory([frame(-1, "before-1s"), frame(-4, "before-4s"), frame(-8, "before-8s")])
+    def test_only_frames_from_well_before_cannot_answer_the_current_question(self):
+        memory = FakeMemory([frame(-3, "before-3s"), frame(-4, "before-4s"), frame(-8, "before-8s")])
         _, frames = assistant.find_evidence(memory, "s", "what is this", ASKED, 0)
         self.assertEqual([f["frame_id"] for f in frames], [])
+
+    def test_the_view_from_while_the_user_was_speaking_answers_at_once(self):
+        memory, waited = FakeMemory([frame(-1, "while-speaking"), frame(-6, "previous-question")]), []
+        _, frames = assistant.find_evidence(memory, "s", "what is this", ASKED, 0, waited.append, 8)
+        self.assertEqual([f["frame_id"] for f in frames], ["while-speaking"])
+        self.assertEqual(waited, [])  # no waiting at all
 
     def test_only_the_newest_post_question_frame_is_used(self):
         memory = FakeMemory([frame(2, "after-2s"), frame(1, "after-1s")])
@@ -56,7 +62,7 @@ class EvidenceTests(unittest.TestCase):
         class Arriving(FakeMemory):
             def search(self, session_id, query, mode, limit):
                 self.calls.append((mode, limit))
-                return [frame(2, "new-place"), frame(-1, "old-place")] if len(self.calls) >= 3 else [frame(-1, "old-place")]
+                return [frame(2, "new-place"), frame(-3, "old-place")] if len(self.calls) >= 3 else [frame(-3, "old-place")]
         memory, now = Arriving([]), [0.0]
         sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
         mode, frames = assistant.find_evidence(memory, "s", "what is in front of me", ASKED, 0, sleep, 8, lambda: now[0])
@@ -97,7 +103,7 @@ class EvidenceTests(unittest.TestCase):
         result = assistant.answer("what's in front of me", "en", "s", memory, asked_at=ASKED, wait=0)
         self.assertEqual(result.evidence_frame_ids, ["after"])
         self.assertTrue(result.uncertain)
-        self.assertEqual(assistant.AFTER_SECONDS, 1.0)
+        self.assertEqual(assistant.AFTER_SECONDS, 0.0)  # no fixed wait any more
 
 
 if __name__ == "__main__":

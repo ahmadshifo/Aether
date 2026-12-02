@@ -10,12 +10,13 @@ function wait(ms: number, signal?: AbortSignal) {
   });
 }
 
-/** A short buzz: once when the phone starts listening, twice when an answer is ready. */
+/** A short buzz: once when the phone starts listening, twice when an answer is ready, and a tiny tick ('heard')
+ *  the moment a question is understood, so the user knows it is being answered. */
 
-// One or two short buzzes (answer ready, listening). Used by controller.ts.
-export function buzz(times: 1 | 2, enabled: boolean) {
+// One or two short buzzes (listening, answer ready) or a tiny tick (question heard). Used by controller.ts.
+export function buzz(times: 1 | 2 | 'heard', enabled: boolean) {
   if (!enabled) return;
-  try { Vibration.vibrate(times === 1 ? 70 : [0, 70, 130, 70]); } catch { /* Unsupported device. */ }
+  try { Vibration.vibrate(times === 'heard' ? 25 : times === 1 ? 70 : [0, 70, 130, 70]); } catch { /* Unsupported device. */ }
 }
 
 // The two start pulses before the camera opens. Used by Account.tsx.

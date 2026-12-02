@@ -356,3 +356,17 @@ test('while the depth camera is not measuring, a question is asked at once witho
   assert.equal(h.requests.length, 1);
   assert.equal(h.requests[0].depth, undefined);
 });
+
+test('the question is sent without waiting for the History photo, which is attached once it is saved', async t => {
+  let release;
+  const saving = new Promise(resolve => { release = resolve; });
+  const h = await session(t, 'en', { savePhoto: () => saving });
+  h.camera.snapshot = async () => ({ uri: 'file:///photo.jpg', capturedAt: new Date().toISOString() });
+  await h.say('What is in front of me?');
+  assert.equal(h.requests.length, 1, 'asked while the photo was still being saved');
+  assert.equal(h.history.length, 0);
+  release({ uri: 'file:///saved.jpg', capturedAt: new Date().toISOString() });
+  await settle();
+  assert.equal(h.history.length, 1);
+  assert.equal(h.history[0].photo.uri, 'file:///saved.jpg');
+});

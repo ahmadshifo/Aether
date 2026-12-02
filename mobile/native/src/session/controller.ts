@@ -76,8 +76,9 @@ export interface SessionPorts {
   connectivity?(): Promise<{ internet: boolean; server: boolean }>;
   /** Reading speed one step slower (-1) or faster (+1); the new rate, or null at the limit. */
   changeSpeechRate?(direction: -1 | 1): number | null;
-  /** A short vibration: once = listening now, twice = the answer is ready (when Vibrate is on in Settings). */
-  buzz?(times: 1 | 2): void;
+  /** A short vibration: once = listening now, twice = the answer is ready, 'heard' = a tiny tick the moment a
+   *  question is understood (when Vibrate is on in Settings). */
+  buzz?(times: 1 | 2 | 'heard'): void;
   /** Sends the battery (0..100) to the dashboard. */
   reportBattery?(sessionId: string, battery: number, charging: boolean): Promise<void>;
   /** Names what is close ahead for the spoken warning ("Careful: a closed door straight ahead, about 80 centimeters away."). */
@@ -104,7 +105,7 @@ const initial: SessionState = { active: false, phase: 'idle', camera: false, tra
 export const NARRATION_EVERY_MS = 1000;
 export const NARRATION_MAX_MS = 10 * 60 * 1000;
 // How long a question waits for the optional area name saved in History.
-export const QUESTION_LOCATION_MS = 1000;
+export const QUESTION_LOCATION_MS = 300;
 
 // Runs one assistant session: camera, listening, questions, answers, commands, SOS. Used by Account.tsx and AssistantScreen.tsx.
 export class SessionController {
@@ -537,6 +538,10 @@ export class SessionController {
   // One question: local distance, depth snapshot, photo, POST /ask, then speak the answer.
   private async question(text: string, input: 'speech' | 'typed', spoken?: Language) {
     const g = this.generation;
+    // Stopwatch (development builds only): one line per step in the Metro window, no question text.
+    const started = Date.now();
+    const lap = (step: string) => { if (dev()) console.info(`Aether timing: ${step} at +${Date.now() - started} ms (t=${Date.now()})`); };
+    lap('question received');
     if (this.state.liveCall) return;
     if (!this.valid(g) || ['greeting', 'processing', 'speaking', 'paused'].includes(this.state.phase) || !validTranscript(text)) return;
     const normalized = text.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
@@ -574,40 +579,54 @@ export class SessionController {
     const reading = this.capture?.readDepth?.();
     const measuring = !!reading && freshReading(reading.timestampMs) && measuredMeters(reading.centerM);
     const depthFrame = intent === 'target' || measuring ? this.capture?.depthSnapshot?.().catch(() => null) : undefined;
-    const frame = intent ? undefined : this.capture?.snapshot?.().catch(() => undefined);
-    // The area saved with the question is optional: wait at most 1 s for it (indoors GPS often never
-    // answers, and waiting the old 6 s delayed every answer). Without it the question is asked as usual.
+    // The History photo is taken and saved at the same time as the question is answered: the answer never
+    // waits for it (it used to be taken and saved first).
+    const photoTask = (intent ? Promise.resolve(undefined) : this.capture?.snapshot?.().catch(() => undefined) ?? Promise.resolve(undefined))
+      .then(snapshot => {
+        if (!snapshot) return undefined;
+        if (!valid()) { this.ports.discardSnapshot?.(snapshot); return undefined; }
+        return this.ports.savePhoto?.(snapshot, valid).catch(() => undefined);
+      });
+    // The area saved with the question is optional: a known area comes at once, otherwise wait at most
+    // QUESTION_LOCATION_MS (indoors GPS often never answers). Without it the question is asked as usual.
     const place = this.ports.location?.(request.signal, QUESTION_LOCATION_MS).catch(() => undefined);
+    // A tiny tick: the question was understood and is being answered.
+    this.ports.buzz?.('heard');
     await this.silenceInput();
-    const snapshot = await frame;
-    if (!valid()) { if (snapshot) this.ports.discardSnapshot?.(snapshot); return; }
-    const photo = snapshot ? await this.ports.savePhoto?.(snapshot, valid).catch(() => undefined) : undefined;
-    if (!valid()) { this.ports.discardPhoto?.(photo); return; }
+    lap('microphone stopped');
     const depth = await depthFrame;
-    if (!valid()) { this.ports.discardPhoto?.(photo); return; }
+    lap(`depth ${depth ? 'ready' : 'skipped'}`);
+    const discardPhoto = () => { void photoTask.then(photo => this.ports.discardPhoto?.(photo)); };
+    if (!valid()) { discardPhoto(); return; }
     if (intent === 'target' && !validDepthSnapshot(depth ?? null)) {
       request.abort();
       if (this.questionRequest === request) this.questionRequest = undefined;
       await local(copy.aim); return;
     }
     const location = await place;
-    if (!valid()) { this.ports.discardPhoto?.(photo); return; }
+    lap(`area ${location ? 'ready' : 'skipped'}`);
+    if (!valid()) { discardPhoto(); return; }
     let result: Pick<Entry, 'answer' | 'provenance' | 'uncertain' | 'evidenceFrameIds' | 'location'>;
     try {
       if (!this.ports.ask) throw Error('answers_unavailable');
       const response = await this.ports.ask({ session_id: this.state.id!, question_id: questionId, question: text.trim(), language: lang,
         ...(location ? { location } : {}), ...(depth && validDepthSnapshot(depth) ? { depth } : {}) }, request.signal);
+      lap('answer received from server');
       result = { answer: response.answer, provenance: 'server', uncertain: response.uncertain, evidenceFrameIds: response.evidence_frame_ids, ...(response.location ? { location: response.location } : {}) };
     } catch (error) {
-      this.ports.discardPhoto?.(photo);
+      discardPhoto();
       if (valid()) { this.lastQuestion = ''; this.set({ phase: 'paused', error: error instanceof Error ? error.message : 'server_unavailable' }); }
       return;
     } finally { if (this.questionRequest === request) this.questionRequest = undefined; }
+    const photo = await photoTask;
+    lap('photo saved');
     if (!valid()) { this.ports.discardPhoto?.(photo); return; }
     const entry: Entry = { id: this.ports.uuid(), questionId, sessionId: this.state.id!, question: text.trim(), ...result, language: lang, input, createdAt: new Date().toISOString(), ...(photo ? { photo } : {}) };
     this.set({ answer: entry }); this.ports.answer(entry);
     this.ports.buzz?.(2);  // two buzzes: the answer is ready
+    lap('speaking starts');
     await this.play(entry, true);
+    lap('answer finished');
   }
 
   // ---------- speaking ----------
