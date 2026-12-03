@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-spec = importlib.util.spec_from_file_location('ocr_worker', Path(__file__).parents[1] / 'multimedia/ocr-service/app.py')
+spec = importlib.util.spec_from_file_location('ocr_worker', Path(__file__).parents[1] / 'services/media-pipeline/ocr-service/app.py')
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 

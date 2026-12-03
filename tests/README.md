@@ -7,10 +7,10 @@ checks.
 
 | What | Where | Covers |
 | --- | --- | --- |
-| AI backend | `web/ai-backend/tests/` | Answers, frame timing, safety rules, history, alerts, SOS, live voice, OCR, distance |
-| Multimedia | `multimedia/tests/` | Frame selection, blur, OCR, database, retention, search (`RUN_MYSQL_TESTS=1`, `RUN_LIVE_TESTS=1` for the heavier ones) |
-| Phone app | `mobile/native/tests/` | Logic tests (`npm test`) and screen tests (`npm run test:ui`) |
-| Voice service | `mobile/voice-service/tests/` | Run inside Docker with fake models |
+| AI backend | `services/ai-backend/tests/` | Answers, frame timing, safety rules, history, alerts, SOS, live voice, OCR, distance |
+| Multimedia | `services/media-pipeline/tests/` | Frame selection, blur, OCR, database, retention, search (`RUN_MYSQL_TESTS=1`, `RUN_LIVE_TESTS=1` for the heavier ones) |
+| Phone app | `apps/mobile/tests/` | Logic tests (`npm test`) and screen tests (`npm run test:ui`) |
+| Voice service | `services/voice/tests/` | Run inside Docker with fake models |
 | OCR worker | `tests/test_ocr_worker.py` | Languages, confidence, bad image, busy and loading cases |
 
 ## Scripts in this folder
@@ -29,7 +29,7 @@ are still **empty placeholders**. Do not report them as real tests.
 From the repository root. Keep test output out of the repository.
 
 ```powershell
-.\multimedia\api\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
+.\services\media-pipeline\api\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
 ```
 
 The commands for every other suite are in the [main README](../README.md#run-the-tests).

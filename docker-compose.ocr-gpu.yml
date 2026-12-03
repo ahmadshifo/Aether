@@ -2,7 +2,7 @@ services:
   ocr:
     image: aether-local-ocr-gpu:1
     build:
-      context: ./multimedia/ocr-service
+      context: ./services/media-pipeline/ocr-service
       dockerfile: Dockerfile.gpu
     gpus: all
     environment:

@@ -40,12 +40,12 @@ dist/
 
 # Local data and recordings; the dashboard's mock data folder is source code
 data/
-!web/dashboard/src/data/
+!apps/dashboard/src/data/
 recordings/
 
 # Claude Code local settings
 .claude
 
 # Android build output of the native modules
-mobile/native/modules/*/android/build/
-mobile/native/modules/*/android/.gradle/
+apps/mobile/modules/*/android/build/
+apps/mobile/modules/*/android/.gradle/

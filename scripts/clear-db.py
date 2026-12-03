@@ -23,7 +23,7 @@ def read_env(path):
     return values
 
 
-env = read_env(ROOT / "web/ai-backend/.env")
+env = read_env(ROOT / "services/ai-backend/.env")
 conn = pymysql.connect(host=env["MYSQL_HOST"], port=int(env["MYSQL_PORT"]), user=env["MYSQL_USER"],
                        password=env["MYSQL_PASSWORD"], database=env["MYSQL_DATABASE"])
 with conn, conn.cursor() as cur:

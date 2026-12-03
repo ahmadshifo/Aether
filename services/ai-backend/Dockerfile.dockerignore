@@ -1,0 +1,13 @@
+**
+!services/
+!services/ai-backend/
+!services/ai-backend/requirements.txt
+!services/ai-backend/app/
+!services/ai-backend/app/*.py
+!services/media-pipeline/
+!services/media-pipeline/processing/
+!services/media-pipeline/processing/__init__.py
+!services/media-pipeline/processing/face_blur.py
+!services/media-pipeline/processing/image_utils.py
+!services/media-pipeline/processing/models/
+!services/media-pipeline/processing/models/face_detection_yunet_2023mar.onnx
