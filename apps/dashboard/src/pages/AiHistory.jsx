@@ -1,7 +1,7 @@
-// Member 2: every question and answer, filterable by "not sure" and language, with the spoken answer and its evidence frames.
+// Member 2: every question and answer, filterable by "not sure" and language, with the answer text and its evidence frames.
 // Loads GET /api/v1/questions from the AI backend; evidence images come from the multimedia service.
 import { useCallback, useEffect, useState } from 'react';
-import { CassettePlayer, ScrollFadeList, Segmented } from '../components/ui/index.js';
+import { ScrollFadeList, Segmented } from '../components/ui/index.js';
 import { PageHeader, formatTime } from '../components/ui.jsx';
 import { assistantClient } from '../services/assistantClient.js';
 
@@ -103,8 +103,6 @@ export default function AiHistory() {
               <h2 id="detail-title" className="detail-q">“{selected.question}”</h2>
               <p className={`detail-a${selected.uncertain ? ' is-unsure' : ''}`}>{selected.answer}</p>
             </div>
-
-            <CassettePlayer text={selected.answer} language={selected.language} stamp={formatTime(selected.asked_at)} />
 
             <div className="stack-sm">
               <span className="label">Evidence frames</span>
