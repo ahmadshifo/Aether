@@ -1,7 +1,6 @@
 // Member 2: the Mono design's building blocks (modelled on dqnamo's Kitchen components).
 export { Mark, Wordmark } from './Brand.jsx';
 export { default as Barcode } from './Barcode.jsx';
-export { default as CassettePlayer } from './CassettePlayer.jsx';
 export { default as DynamicButton } from './DynamicButton.jsx';
 export { default as HoldToConfirm } from './HoldToConfirm.jsx';
 export { default as LiveDot } from './LiveDot.jsx';
