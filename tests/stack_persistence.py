@@ -58,7 +58,7 @@ try:
     compose('up','-d','--no-build'); healthy()
     env=dict(os.environ,MYSQL_HOST='127.0.0.1',MYSQL_PORT='13308',S3_ENDPOINT_URL='http://127.0.0.1:19000')
     env['DATABASE_URL']='mysql+pymysql://'+quote(env['MYSQL_USER'],safe='')+':'+quote(env['MYSQL_PASSWORD'],safe='')+'@127.0.0.1:13308/'+env['MYSQL_DATABASE']
-    subprocess.run([sys.executable,'-m','database.connection','--init'],cwd=root/'multimedia',env=env,check=True)
+    subprocess.run([sys.executable,'-m','database.connection','--init'],cwd=root/'services'/'media-pipeline',env=env,check=True)
     value='Hello — Bonjour — مرحبا'
     with connect() as conn,conn.cursor() as cur:
         cur.execute('CREATE TABLE qa_persistence (value TEXT CHARACTER SET utf8mb4)')

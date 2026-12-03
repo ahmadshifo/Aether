@@ -13,7 +13,7 @@ if (!fs.existsSync(target)) {
   fs.writeFileSync(target, template.replace(/^(\w+)=(.*)$/gm, (line, key) => key in values ? `${key}=${values[key]}` : line), { mode: 0o600 });
   console.log('Created private root .env with random credentials. Existing native databases were not changed.');
 } else console.log('Kept existing root .env.');
-for (const dir of ['web/ai-backend', 'web/dashboard', 'multimedia/api', 'mobile/voice-service']) {
+for (const dir of ['services/ai-backend', 'apps/dashboard', 'services/media-pipeline/api', 'services/voice']) {
   const dest = path.join(root, dir, '.env');
   if (!fs.existsSync(dest)) fs.copyFileSync(path.join(root, dir, '.env.example'), dest);
 }

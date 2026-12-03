@@ -2,7 +2,7 @@ services:
   voice-stt:
     image: aether-local-voice-gpu:1
     build:
-      context: ./mobile/voice-service
+      context: ./services/voice
       dockerfile: Dockerfile.gpu
     gpus: all
     environment:

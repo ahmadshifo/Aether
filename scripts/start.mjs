@@ -6,12 +6,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectLanHost, mediaLanEnvironment } from '../mobile/native/scripts/lan-host.mjs';
+import { selectLanHost, mediaLanEnvironment } from '../apps/mobile/scripts/lan-host.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const python = path.join('.venv', 'Scripts', 'python');
 if (!fs.existsSync(path.join(root, '.env'))) {
-  console.error('Run node scripts/configure-local.mjs first. See docs/SETUP.md.'); process.exit(1);
+  console.error('Run node scripts/configure-local.mjs first. See the README, "Set it up".'); process.exit(1);
 }
 // Node's parser handles quoted secrets without printing them; process settings win.
 process.loadEnvFile(path.join(root, '.env'));
@@ -63,8 +63,8 @@ async function dockerReady() {
     console.log('Waiting for Docker model/storage healthchecks...');
     await sleep(15000);
   }
-  const init = spawnSync(path.join(root, 'multimedia/api', python), ['-m', 'database.connection', '--init'], {
-    cwd: path.join(root, 'multimedia'), stdio: 'inherit', env: process.env,
+  const init = spawnSync(path.join(root, 'services/media-pipeline/api', python), ['-m', 'database.connection', '--init'], {
+    cwd: path.join(root, 'services/media-pipeline'), stdio: 'inherit', env: process.env,
   });
   if (init.status !== 0) throw Error('Schema readiness failed. Install multimedia dependencies and review its diagnostic. Existing rows were not deleted.');
 }
@@ -73,14 +73,14 @@ try { await dockerReady(); } catch (error) { console.error(error.message); proce
 const services = [
   // MTX_API turns on MediaMTX's stream list on this PC only; the interfaces list keeps video on the Wi-Fi
   // instead of the virtual WSL/Hyper-V adapters, which dropped the stream. Neither edits mediamtx.yml.
-  { name: 'video', port: 8889, dir: 'mobile/streaming', command: `${path.join('mediamtx-local', 'mediamtx.exe')} mediamtx.yml`, env: mediaLanEnvironment(host) },
-  { name: 'backend', port: 8002, dir: 'web/ai-backend', command: `${python} -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --ws-max-size 65536` },
-  // ahmadshifo's API (api.main) runs from multimedia/ with the api/.venv environment; it also reads phone streams.
-  { name: 'multimedia', port: 8003, dir: 'multimedia', command: `${path.join('api', python)} -m uvicorn api.main:app --port 8003` },
-  { name: 'dashboard', port: 5174, dir: 'web/dashboard', command: 'npm run dev', url: 'http://localhost:5174' },
+  { name: 'video', port: 8889, dir: 'infra/mediamtx', command: `${path.join('mediamtx-local', 'mediamtx.exe')} mediamtx.yml`, env: mediaLanEnvironment(host) },
+  { name: 'backend', port: 8002, dir: 'services/ai-backend', command: `${python} -m uvicorn app.main:app --host 0.0.0.0 --port 8002 --ws-max-size 65536` },
+  // ahmadshifo's API (api.main) runs from services/media-pipeline/ with the api/.venv environment; it also reads phone streams.
+  { name: 'multimedia', port: 8003, dir: 'services/media-pipeline', command: `${path.join('api', python)} -m uvicorn api.main:app --port 8003` },
+  { name: 'dashboard', port: 5174, dir: 'apps/dashboard', command: 'npm run dev', url: 'http://localhost:5174' },
   // The development build gets the address here, so nothing has to be typed on the phone. It keeps the terminal itself:
   // that is what makes it print the QR code and read its keys. Started without npm so Ctrl+C doesn't ask "Terminate batch job?".
-  { name: 'expo', port: 8083, dir: 'mobile/native', command: 'node scripts/expo.mjs start --dev-client --lan --port 8083', env: host && { EXPO_PUBLIC_AETHER_HOST: host, REACT_NATIVE_PACKAGER_HOSTNAME: host }, ownsTerminal: true },
+  { name: 'expo', port: 8083, dir: 'apps/mobile', command: 'node scripts/expo.mjs start --dev-client --lan --port 8083', env: host && { EXPO_PUBLIC_AETHER_HOST: host, REACT_NATIVE_PACKAGER_HOSTNAME: host }, ownsTerminal: true },
 ];
 
 // Labels each line of a service's output with its name.
