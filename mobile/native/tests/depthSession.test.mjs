@@ -370,3 +370,37 @@ test('the question is sent without waiting for the History photo, which is attac
   assert.equal(h.history.length, 1);
   assert.equal(h.history[0].photo.uri, 'file:///saved.jpg');
 });
+
+test('room noise with no words does not hold back a near warning for more than two seconds', async t => {
+  const h = await session(t);
+  h.beginSpeech(); // Background noise: the microphone hears sound but no words come.
+  await h.range(1.5); await h.range(1.4);
+  assert.deepEqual(h.spoken, []);
+  for (let i = 0; i < 12; i++) await h.range(1.3);
+  assert.equal(h.spoken.length, 1);
+  assert.match(h.spoken[0].text, /Careful/);
+});
+
+test('words being spoken still keep the warning quiet', async t => {
+  const h = await session(t);
+  await h.say('Read the', false);
+  for (let i = 0; i < 15; i++) await h.range(1.3);
+  assert.deepEqual(h.spoken, []);
+});
+
+test('a warning that could not be spoken is tried again instead of being dropped', async t => {
+  let calls = 0, release;
+  const h = await session(t, 'en', { obstacle: () => ++calls === 1
+    ? new Promise(done => { release = done; })
+    : Promise.resolve('Careful: a chair ahead, about 1.3 meters away.') });
+  await h.range(1.5); await h.range(1.4);
+  await settle();
+  assert.equal(calls, 1);
+  h.beginSpeech(); // The user starts talking while the AI describes the obstacle.
+  release('Careful: a door ahead, about 1.4 meters away.'); await settle();
+  assert.deepEqual(h.spoken, []);
+  h.recognizers.at(-1).end(); // Nothing was said after all.
+  for (let i = 0; i < 25; i++) await h.range(1.3);
+  assert.equal(h.spoken.length, 1);
+  assert.match(h.spoken[0].text, /chair/);
+});

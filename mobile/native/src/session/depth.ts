@@ -98,6 +98,11 @@ export class NearbyDetector {
     return true;
   }
 
+  // The warning could not be said (the user started talking): allow it again after the cooldown.
+  retryAlert() {
+    this.delivered = false;
+  }
+
   // True once per obstacle: buzz.
   takeHaptic(now: number) {
     if (this.buzzed || now - this.lastHaptic < 3000) return false;
