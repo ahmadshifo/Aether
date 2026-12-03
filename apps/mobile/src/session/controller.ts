@@ -266,15 +266,29 @@ export class SessionController {
       if (visual !== this.state.depthState) this.set({ depthState: visual });
       if (!enabled || status !== 'near' || this.state.liveCall || this.state.sos === 'countdown' || this.state.sos === 'sending' || this.state.phase === 'paused') return;
       if (detector.takeHaptic(now)) this.ports.buzz?.(2);
-      if (this.obstacleBusy || !['listening', 'unavailable'].includes(this.state.phase) || !detector.takeAlert(now)) return;
-      void this.obstacleWarning(g, camera, reading?.nearM);
+      if (this.obstacleBusy || !this.canWarn(now) || !detector.takeAlert(now)) return;
+      void this.obstacleWarning(g, camera, reading?.nearM, detector);
     }, 200);
   }
   private obstacleBusy = false;
+  /** When the microphone started hearing sound with no words yet (room noise), else undefined. */
+  private noiseSince?: number;
+  /** True once the recognizer returned words in the current listening round. */
+  private heardWords = false;
+
+  // A warning may be spoken while the phone only waits for a question, restarts the microphone, or has heard
+  // nothing but noise for 2 s. Words in progress keep it quiet, so it never talks over a question.
+  private canWarn(now: number) {
+    const noise = this.state.phase === 'hearing' && !this.heardWords;
+    if (!noise) this.noiseSince = undefined;
+    else this.noiseSince ??= now;
+    return ['listening', 'unavailable', 'starting'].includes(this.state.phase)
+      || (this.noiseSince !== undefined && now - this.noiseSince >= 2000);
+  }
   /** Says what is close, where and how far. Waits at most 2.5 s for the AI to name it; else says the distance alone. */
 
   // Says what is near (POST /obstacle), or just the distance if the server is slow.
-  private async obstacleWarning(g: number, camera: CameraHandle, nearM: number | undefined) {
+  private async obstacleWarning(g: number, camera: CameraHandle, nearM: number | undefined, detector: NearbyDetector) {
     this.obstacleBusy = true;
     try {
       const lang = this.language, copy = depthCopy[lang];
@@ -289,8 +303,9 @@ export class SessionController {
         finally { clearTimeout(timer); }
       }
       // The user may have started speaking, asked something or ended the session meanwhile.
-      if (!this.valid(g) || this.capture !== camera || this.state.liveCall || lang !== this.language
-        || !['listening', 'unavailable', 'starting'].includes(this.state.phase)) return;
+      if (!this.valid(g) || this.capture !== camera || this.state.liveCall || lang !== this.language) return;
+      // Not a good moment (the user is talking or waiting for an answer): try again later instead of dropping it.
+      if (!this.canWarn(Date.now())) { detector.retryAlert(); return; }
       if (dev()) console.info('Aether obstacle warning', text);
       // A brief automatic alert owns audio until it finishes. Do not open a
       // second recognizer over it, and never strand input if warning TTS fails.
@@ -452,6 +467,7 @@ export class SessionController {
     const r = ++this.recognitionGeneration;
     const request = new AbortController(); this.recognitionRequest = request;
     const valid = () => this.valid(g) && r === this.recognitionGeneration && !request.signal.aborted;
+    this.heardWords = false;
     this.set({ phase: 'starting', voiceError: '' });
     try {
       const pending = Promise.resolve().then(() => !valid() ? async () => {} : this.ports.recognition(this.language, {
@@ -468,6 +484,7 @@ export class SessionController {
         },
         result: (text, final, confidence, spoken) => {
           if (!valid() || !['starting', 'listening', 'hearing'].includes(this.state.phase)) return;
+          if (text.trim()) this.heardWords = true;
           this.set({ transcript: text, phase: 'hearing' });
           if (!final) return;
           // Spoken commands (SOS, cancel, read it again) are handled here, never sent as questions.
