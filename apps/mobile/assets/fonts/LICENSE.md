@@ -1,5 +1,15 @@
-Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+# Font licenses
 
+The fonts in this folder are used under the SIL Open Font License, Version 1.1 (full text below).
+
+- **Inter**: Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+- **JetBrainsMono**: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- **NotoSansArabic**: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+- **PirataOne**: Copyright (c) 2012, Rodrigo Fuenzalida, Nicolas Massi (www.taip.com.ar / abc.taip.com.ar), with Reserved Font Name 'Pirata'
+
+---
+
+```text
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://scripts.sil.org/OFL
@@ -91,3 +101,4 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```

@@ -96,6 +96,7 @@ function labelled(name, stream, output) {
 }
 
 const running = new Map();
+let stopping = false; // true once Ctrl+C was pressed, so nothing restarts
 
 // Starts one service and keeps it in the running list.
 function run(service) {
@@ -119,6 +120,7 @@ function run(service) {
 
 // Ctrl+C: stops every service this script started.
 function stopAll() {
+  stopping = true;
   console.log('Stopping app processes. Docker data and voice stay available; docker compose stop stops them safely.');
   for (const child of running.values()) spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
   process.exit(0);
@@ -134,6 +136,7 @@ for (const service of services) {
   if (service.ownsTerminal && toOpen.length) await sleep(6000);
   for (const url of service.ownsTerminal ? toOpen.splice(0) : []) spawn(`start "" ${url}`, { shell: true, stdio: 'ignore' });
   console.log(`starting: ${label}`);
+  service.wasStarted = true;
   run(service);
   // The AI backend needs MySQL as soon as it starts.
   if (service.waitFor) {
@@ -146,11 +149,20 @@ for (const service of services) {
 // Restart it on the new address.
 let videoHost = host;
 const videoService = services.find(service => service.name === 'video');
+// If the video server died (for example it tried the new address before Windows finished giving it to the PC:
+// "bind: The requested address is not valid"), it is started again on the next check instead of staying down.
 setInterval(() => {
-  const child = running.get('video');
-  if (!child) return;
+  if (stopping || !videoService.wasStarted) return;
   let next;
   try { next = selectLanHost(os.networkInterfaces(), process.env.AETHER_LAN_HOST || undefined).address; } catch { return; }
+  const child = running.get('video');
+  if (!child) {
+    console.log(`
+[video] not running: starting it again on ${next}.`);
+    videoHost = next;
+    run({ ...videoService, env: mediaLanEnvironment(next) });
+    return;
+  }
   if (next === videoHost) return;
   console.log(`\nThis PC's Wi-Fi address changed from ${videoHost} to ${next}: restarting the video server.`);
   console.log(`Phone Connection screen: server http://${next}:8002, media http://${next}:8889.`);

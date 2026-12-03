@@ -46,8 +46,9 @@ async def maintain_calls():
     while True:
         await asyncio.sleep(3600)
         try: await asyncio.to_thread(expire_metadata)
-        except Exception:
-            logging.getLogger(__name__).warning('Call metadata expiry failed; retrying next hour.')
+        except Exception as error:
+            # Usually MySQL was not reachable (Docker stopped or the PC slept); say why instead of hiding it.
+            logging.getLogger(__name__).warning('Call metadata expiry failed (%s); retrying next hour.', error)
 
 # Creates the caregiver_calls table at startup. Called by main.py.
 def init_calls():

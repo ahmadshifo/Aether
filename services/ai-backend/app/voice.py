@@ -43,7 +43,9 @@ def louder(wav: bytes) -> bytes:
 
 
 # /api/v1/voice/{health|tts|stt}: passes the phone's voice requests to the local voice service (:8001), only for signed-in users.
-@router.api_route("/api/v1/voice/{operation}", methods=["GET", "POST"])
+# One handler for both methods; each gets its own operation id so FastAPI does not warn about a duplicate.
+@router.get("/api/v1/voice/{operation}", operation_id="voice_get")
+@router.post("/api/v1/voice/{operation}", operation_id="voice_post")
 async def voice(operation: str, request: Request, response: Response, user_id: str = Depends(signed_in_user_id)):
     if (operation == "health" and request.method != "GET") or (operation in ("tts", "stt", "synthesize") and request.method != "POST"):
         raise ApiError(405, "method_not_allowed", "Unsupported voice method.")
