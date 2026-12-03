@@ -7,7 +7,7 @@ session (as in the shared contract); without it, the whole account is listed.
 An account with no questions gets an empty list. `"demo"` is always false: it stays in the response only
 so older phone builds that read it keep working (there are no sample records any more).
 
-Contract amendment (see docs/decision-log.md): each record also carries `session_id`, `uncertain`
+Contract amendment (agreed with the team): each record also carries `session_id`, `uncertain`
 and `evidence_frame_ids` from the AskResponse, so screens can show "not sure" and the evidence frames.
 """
 

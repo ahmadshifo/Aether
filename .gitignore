@@ -45,3 +45,7 @@ recordings/
 
 # Claude Code local settings
 .claude
+
+# Android build output of the native modules
+mobile/native/modules/*/android/build/
+mobile/native/modules/*/android/.gradle/

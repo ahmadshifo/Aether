@@ -11,7 +11,7 @@ import { selectLanHost, mediaLanEnvironment } from '../mobile/native/scripts/lan
 const root = fileURLToPath(new URL('../', import.meta.url));
 const python = path.join('.venv', 'Scripts', 'python');
 if (!fs.existsSync(path.join(root, '.env'))) {
-  console.error('Run node scripts/configure-local.mjs first. See docs/SETUP.md.'); process.exit(1);
+  console.error('Run node scripts/configure-local.mjs first. See the README, "Set it up".'); process.exit(1);
 }
 // Node's parser handles quoted secrets without printing them; process settings win.
 process.loadEnvFile(path.join(root, '.env'));

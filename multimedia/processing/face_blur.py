@@ -2,7 +2,7 @@
 
 Uses OpenCV's pretrained YuNet face *detector* (processing/models/face_detection_yunet_2023mar.onnx,
 from github.com/opencv/opencv_zoo). It only finds where faces are; it never identifies anyone,
-which keeps to docs/safety-and-privacy.md. Each face box is enlarged to cover hair, ears and chin,
+which keeps to the project's privacy rules (no face recognition). Each face box is enlarged to cover hair, ears and chin,
 pixelated and then blurred, so it cannot be reversed.
 
 Fail-safe: if detection fails, FaceBlurError is raised and the caller must drop the frame, so an

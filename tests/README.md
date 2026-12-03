@@ -32,8 +32,6 @@ From the repository root. Keep test output out of the repository.
 .\multimedia\api\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
 ```
 
-The commands for every other suite are in the [main README](../README.md#run-the-tests),
-and the benchmark and browser-call commands are in
-[docs/SETUP.md](../docs/SETUP.md#tests-and-review).
+The commands for every other suite are in the [main README](../README.md#run-the-tests).
 
 Test only with people who agreed to it, and keep personal recordings out of Git.

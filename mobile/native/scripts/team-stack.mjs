@@ -69,7 +69,7 @@ try {
   if (mode === 'check') { await check(); }
   else if (mode === 'start' || mode === 'services') {
     const configPath = path.join(runtime, 'local.json');
-    if (!existsSync(configPath)) throw Error('Missing private setup: see TEAM-INTEGRATION.md. Configure the MySQL-backed team service first.');
+    if (!existsSync(configPath)) throw Error('Missing private setup: see the root README, "Set it up". Configure the MySQL-backed team service first.');
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
     const serverEnv = Object.fromEntries(['MYSQL_HOST', 'MYSQL_PORT', 'MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_PASSWORD', 'JWT_SECRET', 'DATABASE_URL', 'FRAME_STORAGE_PATH', 'FRAME_RETENTION_HOURS'].map(key => [key, String(config[key] ?? '')]));
     serverEnv.PYTHONPYCACHEPREFIX = path.join(runtime, 'pycache');
@@ -80,7 +80,7 @@ try {
       if (config[key]) serverEnv[key] = String(config[key]);
     }
     if (serverEnv.FRAME_STORAGE_BACKEND === 's3') {
-      if (!config.rustfsDir || !existsSync(path.join(config.rustfsDir, 'rustfs.exe'))) throw Error('RustFS is configured but its server is missing. See TEAM-SETUP.md.');
+      if (!config.rustfsDir || !existsSync(path.join(config.rustfsDir, 'rustfs.exe'))) throw Error('RustFS is configured but its server is missing.');
       await ensure(path.join(config.rustfsDir, 'rustfs.exe'), ['server', path.join(config.rustfsDir, 'data')], config.rustfsDir, {
         RUSTFS_ADDRESS: '127.0.0.1:9000', RUSTFS_CONSOLE_ENABLE: 'true', RUSTFS_CONSOLE_ADDRESS: '127.0.0.1:9001',
         RUSTFS_ACCESS_KEY: config.S3_ACCESS_KEY_ID, RUSTFS_SECRET_KEY: config.S3_SECRET_ACCESS_KEY,

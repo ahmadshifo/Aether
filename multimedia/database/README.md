@@ -5,8 +5,8 @@ MySQL Community 8.0.17+ (verified on 8.0.43) and 8.4 LTS are supported.
 The shared schema includes frames, users, login_sessions and sessions. Existing
 signup/login routes use these tables rather than maintaining a second schema.
 The Python repository interfaces remain compatible with Tasks 1-9. No new HTTP endpoints, semantic search, cloud requests, or automatic expiration
-deletion are implemented in Task 10. Task 13 adds an explicit cleanup worker;
-see [pipeline and retention](../processing/PIPELINE.md). Existing authentication and stream routes are
+deletion are implemented in Task 10. Task 13 adds an explicit cleanup worker
+(`python -m database.retention`). Existing authentication and stream routes are
 connected to the shared schema. Task 11 adds time/semantic retrieval through api.search_service.
 
 ## Native Windows 11 setup (primary option)
@@ -313,6 +313,5 @@ bounded keyset batches and ranked using Task 9 cosine similarity in Python.
 There is no additional search database or vector implementation. All retained
 candidate batches are examined without a hidden history count cap. This remains
 a small-demonstration design, not an index for millions of embeddings.
-See [../api/SEARCH.md](../api/SEARCH.md) for modes, score semantics, commands and
-limits. Task 12 now exposes the protected HTTP endpoints; see
+Task 12 now exposes the protected HTTP endpoints; see
 [../api/README.md](../api/README.md) for login cookies, session ownership and commands.

@@ -19,9 +19,17 @@ WebRTC media travels over **UDP port 8189** on the laptop's real Wi-Fi adapter
 
 ## Install
 
-The Windows binary is not in Git. Download MediaMTX 1.21.3 into
-`mediamtx-local/` with the checksum-checked command in
-[docs/SETUP.md, step 3](../../docs/SETUP.md#3-dependencies).
+The Windows binary is not in Git. From the repository root, download MediaMTX 1.21.3
+into `mediamtx-local/` (checksum checked):
+
+```powershell
+if (-not (Test-Path mobile/streaming/mediamtx-local/mediamtx.exe)) {
+  $archive = Join-Path $env:TEMP 'aether-mediamtx-1.21.3.zip'
+  Invoke-WebRequest -UseBasicParsing 'https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_windows_amd64.zip' -OutFile $archive
+  if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'b2f5246b07cb72961df03b8d5e8cad43dc657bcf3f49a87bb031bdf22721af74') { throw 'MediaMTX checksum mismatch' }
+  Expand-Archive -LiteralPath $archive -DestinationPath mobile/streaming/mediamtx-local
+}
+```
 
 ## If video does not arrive
 

@@ -40,14 +40,15 @@ layout for Arabic.
 - Bank cards, ID cards and long numbers are hidden in saved frames and saved text.
 - The AI **never says something is "safe"**. On weak evidence it says "I'm not
   sure". Distance is a hint, never a replacement for a cane or a guide dog.
-- Saved frames are meant to be deleted after **24 hours** (see
-  [setup, retention](docs/SETUP.md#retention-before-testing-with-personal-data)).
+- Saved frames are meant to be deleted after **24 hours**. `npm start` does not run the
+  deletion worker; preview what it would delete with
+  `node scripts/with-env.mjs multimedia api/.venv/Scripts/python.exe -m database.retention --once --dry-run`,
+  then run it with `--worker --execute` once the data owner agrees.
 - Recorded speech and generated audio stay in memory and are never saved.
 - API keys stay on the laptop server. Nothing secret goes into the phone app or
   the dashboard.
 - Test only with people who agreed to it.
 
-More detail: [docs/safety-and-privacy.md](docs/safety-and-privacy.md).
 
 ## How it works
 
@@ -79,8 +80,7 @@ More detail: [docs/safety-and-privacy.md](docs/safety-and-privacy.md).
 5. The phone speaks the answer with the **local voice service** (Supertonic TTS
    running in Docker). If that is unavailable, it falls back to the phone's own voice.
 
-The full design is in [docs/architecture.md](docs/architecture.md). The API
-contracts are in [shared/contracts/](shared/contracts/).
+The API contracts are in [shared/contracts/](shared/contracts/).
 
 ## Team and folders
 
@@ -95,7 +95,6 @@ Other folders:
 | Folder | What is in it |
 | --- | --- |
 | [`shared/`](shared/README.md) | API contracts (`api-v1.yaml`, `media-v1.yaml`) and sample data |
-| [`docs/`](docs/) | Setup guide, architecture, decision log, test reports |
 | [`tests/`](tests/README.md) | Cross-team and integration tests |
 | `scripts/` | `start.mjs` (starts everything), `configure-local.mjs` (makes local secrets) |
 | `docker-compose.yml` | MySQL, RustFS, local voice (speech) and local OCR |
@@ -114,8 +113,7 @@ Other folders:
 
 ## Set it up
 
-These are the short steps for Windows 11. **The full guide, with every command
-and a troubleshooting list, is [docs/SETUP.md](docs/SETUP.md).**
+These are the steps for Windows 11.
 
 ### 1. Install the tools
 
@@ -166,8 +164,16 @@ npm.cmd --prefix web/dashboard ci
 npm.cmd --prefix mobile/native ci
 ```
 
-Also download MediaMTX into `mobile/streaming/mediamtx-local/`. The exact command,
-with its checksum, is in [SETUP.md, step 3](docs/SETUP.md#3-dependencies).
+Also download MediaMTX 1.21.3 into `mobile/streaming/mediamtx-local/` (checksum checked):
+
+```powershell
+if (-not (Test-Path mobile/streaming/mediamtx-local/mediamtx.exe)) {
+  $archive = Join-Path $env:TEMP 'aether-mediamtx-1.21.3.zip'
+  Invoke-WebRequest -UseBasicParsing 'https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_windows_amd64.zip' -OutFile $archive
+  if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne 'b2f5246b07cb72961df03b8d5e8cad43dc657bcf3f49a87bb031bdf22721af74') { throw 'MediaMTX checksum mismatch' }
+  Expand-Archive -LiteralPath $archive -DestinationPath mobile/streaming/mediamtx-local
+}
+```
 
 ### 4. Start everything
 
@@ -210,8 +216,7 @@ npx.cmd expo run:android --device --no-bundler
 ```
 
 **iPhone:** run the GitHub Actions workflow *iPhone development IPA for
-sideloading*, then install the IPA with Sideloadly. Step by step:
-[SETUP.md, iPhone installation](docs/SETUP.md#iphone-installation-from-windows).
+sideloading*, then install the IPA with Sideloadly.
 
 ### 6. Connect the phone and test
 
@@ -251,8 +256,8 @@ npm.cmd --prefix web/dashboard run build
 
 The heavier tests need a running database: set `RUN_MYSQL_TESTS=1` (multimedia)
 or `AETHER_MYSQL_INTEGRATION=1` (backend). They use only a development database.
-The rest of the test commands (voice, OCR benchmark, live call in a browser) are in
-[SETUP.md, tests](docs/SETUP.md#tests-and-review).
+The voice tests run from `mobile/voice-service` and the phone tests from `mobile/native`
+(see their READMEs).
 
 ## Common problems
 
@@ -265,7 +270,6 @@ The rest of the test commands (voice, OCR benchmark, live call in a browser) are
 | Android build fails with a long-path / `ninja` error | Install CMake 3.31.6 in Android Studio's SDK Manager (it brings a newer ninja), then add `cmake.dir=C\:/Users/<you>/AppData/Local/Android/Sdk/cmake/3.31.6` to `mobile/native/android/local.properties`. |
 | Live voice or the camera don't work after an update | Native code changed. Build and install the app again; a reload from Metro is not enough. |
 
-More cases: [SETUP.md, troubleshooting](docs/SETUP.md#troubleshooting).
 
 ## Team rules
 
@@ -274,15 +278,13 @@ More cases: [SETUP.md, troubleshooting](docs/SETUP.md#troubleshooting).
   after the affected teammates agree.
 - Never read another member's database or import their Python code; use their API.
 - A change in `multimedia/` needs Ahmad's approval, and one in `mobile/` needs
-  Hassan's. Every cross-team change is written in [docs/decision-log.md](docs/decision-log.md).
+  Hassan's. Tell them about every cross-team change.
 - Never commit `.env` files or `mobile/frontend/package-lock.json`.
 
 ## More documents
 
-- [docs/SETUP.md](docs/SETUP.md): full setup, phone builds, data migration, ngrok, tests
-- [docs/architecture.md](docs/architecture.md): how the services fit together
-- [docs/safety-and-privacy.md](docs/safety-and-privacy.md): privacy and safety rules
-- [docs/integration-checklist.md](docs/integration-checklist.md): what each service must provide
-- [docs/decision-log.md](docs/decision-log.md): decisions and cross-team changes
-- [docs/OCR-AND-LIVE-VOICE-VALIDATION.md](docs/OCR-AND-LIVE-VOICE-VALIDATION.md) and
-  [docs/CAMERA-VOICE-RELIABILITY.md](docs/CAMERA-VOICE-RELIABILITY.md): test reports
+- [web/README.md](web/README.md): dashboard and AI backend
+- [mobile/README.md](mobile/README.md): phone app, streaming and voice service
+- [multimedia/README.md](multimedia/README.md): frame pipeline, storage and search
+- [shared/README.md](shared/README.md): API contracts and fixtures
+- [tests/README.md](tests/README.md): the root test suites

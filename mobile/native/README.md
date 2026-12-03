@@ -65,8 +65,6 @@ After a change to native code (anything in `modules/`, `app.config.js` or a nati
 package), the app must be built and installed again. JavaScript changes arrive
 from Metro by themselves.
 
-Full steps, including Android Studio setup and the iPhone signing steps:
-[docs/SETUP.md, step 5](../../docs/SETUP.md#5-new-phone-build-and-connection).
 
 ## Connect to the laptop
 
@@ -93,9 +91,3 @@ npm.cmd run typecheck; npm.cmd run lint; npm.cmd test; npm.cmd run test:ui
 
 `npm test` runs the logic tests (Node), and `npm run test:ui` runs the screen tests (Jest).
 
-## More notes
-
-- [TEAM-SETUP.md](TEAM-SETUP.md): older local team stack (the root `npm start` replaces it)
-- [INSTALL.md](INSTALL.md): older device-build notes
-- [ANDROID-DEPTH.md](ANDROID-DEPTH.md): turning on distance warnings on Android
-- [COMPATIBILITY.md](COMPATIBILITY.md): Expo and React Native version checks

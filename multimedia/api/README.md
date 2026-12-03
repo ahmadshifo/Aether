@@ -409,8 +409,6 @@ inside a container is not the container's own 127.0.0.1. Publish host ports on
 loopback for development. The repository-root Compose file was not changed.
 Docker was unavailable during this task; an image build/run is not claimed.
 
-See API_VERIFICATION.md for exact executed results, actual native HTTP checks,
-changed files, Git state and remaining verification boundaries. Framework
-references: [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/),
+Framework references: [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/),
 [exception handlers](https://fastapi.tiangolo.com/tutorial/handling-errors/),
 and [CORS](https://fastapi.tiangolo.com/tutorial/cors/).

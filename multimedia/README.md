@@ -4,12 +4,8 @@
 Own `processing/`, `database/` and `api/`. Begin with sample videos, not the live phone stream. Only send selected informative frames to cloud vision/OCR APIs.
 
 Task 14 adds explicit RTSP acquisition and a bounded live runner over Task 13.
-See [live startup, testing and team handoff](processing/LIVE.md) and
-[actual Task 14 verification](processing/LIVE_VERIFICATION.md).
 
 Task 13 adds the complete local-video pipeline and explicit retention worker.
-See [pipeline and retention commands](processing/PIPELINE.md) and
-[Task 13 verification](processing/TASK13_VERIFICATION.md). Task 14 is not implemented.
 
 Expose the exact endpoints in `shared/contracts/api-v1.yaml`. The Web AI service must never access your tables directly.
 
@@ -580,7 +576,7 @@ python -m pytest tests/ -v --basetemp "$pytestTemp" -p no:cacheprovider
 
 ## Local OCR
 
-PaddleOCR now runs in Docker on loopback port 8004. See [setup](../docs/SETUP.md).
+PaddleOCR now runs in Docker on loopback port 8004 (started by `npm start`).
 `OCRService.extract_text(image, language="ar")` accepts one BGR image in memory.
 Its existing `text`, `model`, `has_text`, `raw_markdown` fields remain; `status`
 and `confidence` describe uncertain/no-text results. No speech or image generation
@@ -941,8 +937,7 @@ users with hashed passwords. MySQL credentials are separate from application
 signup/login credentials.
 
 See [database/README.md](database/README.md) for startup, native Windows setup,
-optional Docker setup, schema and test commands. See
-[database/VERIFICATION.md](database/VERIFICATION.md) for real test outcomes.
+optional Docker setup, schema and test commands.
 Task 11 search is documented below.
 
 
@@ -955,10 +950,6 @@ filters, candidates are read in bounded keyset batches, and ranking keeps only
 the best requested results. Original OCR, captions and labels are preserved.
 The confirmed response includes identical UTC timestamp/captured_at fields.
 Task 11 remains a reusable Python service; Task 12 now exposes its HTTP API below.
-
-See [api/SEARCH.md](api/SEARCH.md) for configuration, algorithm, score/fallback
-semantics, limitations, all manual scenarios and exact PowerShell test commands.
-See [api/SEARCH_VERIFICATION.md](api/SEARCH_VERIFICATION.md) for actual test results.
 
 ```powershell
 # From multimedia/: synthetic in-memory data, no database or AI calls.
@@ -992,7 +983,7 @@ From multimedia/:
 Open http://127.0.0.1:8000/docs or /health; the API root / has no homepage.
 See [api/README.md](api/README.md) for existing login-cookie reuse, owned demo
 sessions, every endpoint's PowerShell command, tests, CORS, Docker packaging and
-limits. See [api/API_VERIFICATION.md](api/API_VERIFICATION.md) for exact results.
+limits.
 Tasks 13/14 were not implemented.
 
 ## Combined live mode (merged 2026-11-08, Member 2 with Member 3's API)
@@ -1007,7 +998,7 @@ endpoints (login cookie + session ownership required), the API now reads phone s
    search include these live frames (empty text fields, freshness as relevance).
 3. Every `LIVE_SAVE_EVERY_SECONDS` (default 15) one frame goes through the Task 13 pipeline
    (sharpness/duplicate selection, OCR, vision, embedding) and is saved for 24 h.
-4. `POST /api/v1/frames/keep` (new, logged in docs/decision-log.md) saves the frames an answer used.
+4. `POST /api/v1/frames/keep` (new, a cross-team addition) saves the frames an answer used.
 
 Images go to local disk or RustFS (`FRAME_STORAGE_BACKEND=s3`, `database/object_storage.py`). The
 retention worker deletes from either. With `MULTIMEDIA_AI_ANALYSIS=off`

@@ -24,5 +24,4 @@ Invoke-RestMethod http://127.0.0.1:8001/api/v1/voice/health
 docker compose logs --tail 30 voice-tts voice-stt
 ```
 
-Setup, phone builds and connection steps are in the [main README](../README.md#set-it-up)
-and the full guide [docs/SETUP.md](../docs/SETUP.md).
+Setup, phone builds and connection steps are in the [main README](../README.md#set-it-up).
